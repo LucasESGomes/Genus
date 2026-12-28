@@ -11,6 +11,8 @@ import {
   EngineIntegrityError,
   engineHealthResponseSchema,
   engineRecognizeResponseSchema,
+  type EngineDetails,
+  type EngineRecognizeResponse,
   type EngineRecognizeStatus,
   type EngineTiming,
   type EngineClient,
@@ -82,7 +84,9 @@ export class HttpEngineClient implements EngineClient {
     const startedAt = performance.now();
     const deadline = startedAt + this.timeoutMs;
     const timing: EngineTiming = { roundTripMs: null, queueMs: 0, processingMs: null, stages: null };
-    const fallback = (reason: FallbackReason): RecognizeResult => ({ kind: 'fallback', reason, timing });
+    // Preenchido quando a engine responde; entra em todo resultado dali em diante.
+    let details: EngineDetails | undefined;
+    const fallback = (reason: FallbackReason): RecognizeResult => ({ kind: 'fallback', reason, timing, ...(details ? { details } : {}) });
 
     if (req.candidates.length > ENGINE_MAX_CANDIDATES) {
       this.logger.debug({ candidates: req.candidates.length }, 'engine: candidatos acima do teto');
@@ -131,6 +135,7 @@ export class HttpEngineClient implements EngineClient {
         'engine: resposta de /recognize',
       );
 
+      details = detailsOf(res.status, null);
       if (res.status >= 500) return fallback('engine_unavailable');
       if (res.status !== 200) return fallback(this.rejectNon200(res.status, bodyText, req));
 
@@ -143,9 +148,10 @@ export class HttpEngineClient implements EngineClient {
       const body = parsed.data;
       timing.processingMs = body.processing_ms;
       timing.stages = body.timings_ms ?? null;
+      details = detailsOf(res.status, body);
 
       if (body.status === 'liveness_failed') {
-        return { kind: 'fallback', reason: 'liveness_failed', livenessScore: body.liveness_combined_raw ?? null, timing };
+        return { kind: 'fallback', reason: 'liveness_failed', livenessScore: body.liveness_combined_raw ?? null, timing, details };
       }
       if (body.status !== 'identified') return fallback(STATUS_TO_REASON[body.status]);
 
@@ -166,6 +172,7 @@ export class HttpEngineClient implements EngineClient {
         recognitionScore: body.confidence ?? null,
         livenessScore: body.liveness_combined_raw ?? null,
         timing,
+        details,
       };
     } finally {
       clearTimeout(timer);
@@ -243,6 +250,20 @@ function buildForm(req: RecognizeRequest): FormData {
   if (req.recognitionThreshold != null) form.append('recognition_threshold', String(req.recognitionThreshold));
   if (req.livenessThreshold != null) form.append('liveness_threshold', String(req.livenessThreshold));
   return form;
+}
+
+function detailsOf(httpStatus: number, body: EngineRecognizeResponse | null): EngineDetails {
+  return {
+    httpStatus,
+    recognitionScore: body?.confidence ?? null,
+    livenessScore: body?.liveness_combined_raw ?? null,
+    livenessV1Score: body?.liveness_v1_raw ?? null,
+    livenessV2Score: body?.liveness_v2_raw ?? null,
+    detectionScore: body?.detection_score_raw ?? null,
+    bestDistance: body?.best_distance_raw ?? null,
+    saturationMean: body?.saturation_mean ?? null,
+    saturationStd: body?.saturation_std ?? null,
+  };
 }
 
 function safeJson(text: string): unknown {

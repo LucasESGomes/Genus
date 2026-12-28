@@ -15,7 +15,7 @@ O motor facial vem da **Visage** (produto irmão, em `../visage`). A Visage **n�
 ```
 services/face-engine/   Motor facial (Python). Cópia de REP-P/engine @ d80c5dd, que veio de visage/face_engine
 bench/                  Benchmark de capacidade da engine (scripts; dados, chaves e resultados ficam fora do git)
-apps/collector-api/     API do coletor (Fastify). Existe: POST /coletor/batidas (devolve receiptId e jobId), GET /coletor/batidas/jobs/:jobId e GET /coletor/batidas?employeeId= (ver docs/SPEC-primeira-entrega.md)
+apps/collector-api/     API do coletor (Fastify). Existe: POST /coletor/batidas (devolve receiptId e jobId) e GET /coletor/batidas/jobs/:jobId, autenticados pela chave do aparelho (`X-Device-Key`); a chave de serviço com aparelho fixo (e GET /coletor/batidas?employeeId=) só existe em dev (ver docs/SPEC-primeira-entrega.md)
 apps/api/               API do portal de RH (Fastify + Drizzle). Banco `app`, schema `rh` (tabelas no plural), na mesma instância Postgres do arp. Migrations em apps/api/drizzle. Ver apps/api/README.md. Tem o módulo super-admin (`/portal/super-admin`, contrato em `docs/prompts/super-admin-contrato.md`); o portal web tem `/admin`.
 apps/rep-core/          Motor de NSR e worker da fila `punches` (consome, grava `registros`, `evidencias`, `outbox`). Verificação da cadeia: `pnpm arp:verify-chain`. Existe
 apps/jobs/              Resgate: republica `entradas` e `outbox` pendentes há mais de 30 s. Existe
@@ -75,6 +75,7 @@ packages/               shared/ já existe (acima). (a criar) regras puras compa
 - O sistema **nunca bloqueia uma marcação**. Duplicidade, horário e cerca geográfica só **sinalizam**.
 - **Nenhuma tela nem endpoint edita ou apaga uma marcação.** O RH acrescenta (justificativa, abono, pré-assinalação do intervalo) ou marca como indevida, em tabelas próprias do `app` (`marcacoes_tratadas`, `abonos`).
 - Sem marcação automática e sem exigir autorização prévia para hora extra.
+- **O coletor autentica cada aparelho pela própria chave** (`X-Device-Key`); a conta e o estabelecimento vêm dela. Chave de serviço compartilhada e aparelho fixo (`COLLECTOR_SERVICE_KEYS`, `DEV_*`) só em dev: fora dele a api recusa subir.
 - Só o `rep-core` escreve no `arp`. Os demais serviços leem com papel somente leitura. `registros` e `evidencias` aceitam só INSERT (trigger recusa UPDATE e DELETE).
 
 **Multi-tenant:**

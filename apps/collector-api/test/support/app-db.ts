@@ -73,6 +73,9 @@ function grantsFromBootstrap(): string {
   return script.slice(start, end + 4);
 }
 
+const migration = (name: string): string =>
+  readFileSync(fileURLToPath(new URL(`../../../api/drizzle/${name}.sql`, import.meta.url)), 'utf8');
+
 const withDatabase = (url: string, database: string): string => {
   const u = new URL(url);
   u.pathname = `/${database}`;
@@ -93,7 +96,12 @@ export async function createAppTestDatabase(arp: ArpTestDatabase): Promise<AppTe
   await admin.query('REVOKE ALL ON DATABASE app FROM PUBLIC');
   await admin.query('GRANT CONNECT ON DATABASE app TO genus_coletor_leitura');
   await admin.query(DDL);
+  // A tabela do log vem das migrations reais do RH (não tem FK, então roda sozinha).
+  await admin.query(migration('0026_reconhecimentos_faciais'));
+  await admin.query(migration('0027_reconhecimentos_faciais_regras'));
   await admin.query(grantsFromBootstrap());
+  // Como no bootstrap: transação somente leitura por padrão. O log precisa funcionar mesmo assim.
+  await admin.query('ALTER ROLE genus_coletor_leitura SET default_transaction_read_only = on');
 
   const reader = new URL(withDatabase(arp.adminUrl, 'app'));
   reader.username = 'genus_coletor_leitura';

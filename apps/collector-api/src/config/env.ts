@@ -22,16 +22,21 @@ const positiveInt = (name: string) => {
 const requiredString = (name: string) =>
   z.string({ error: `${name} é obrigatória` }).min(1, `${name} é obrigatória`);
 
-/** Tamanho mínimo de cada chave de serviço em produção. */
-export const MIN_PROD_SERVICE_KEY_LENGTH = 32;
+/**
+ * Variáveis do modo de desenvolvimento do `/coletor/*` (chave de serviço compartilhada + aparelho fixo).
+ * Fora de dev a api se recusa a subir com qualquer uma delas: lá o coletor autentica SÓ pela chave do
+ * aparelho (`X-Device-Key`), e a conta, o estabelecimento e o aparelho vêm do banco, nunca da configuração.
+ */
+export const DEV_ONLY_AUTH_VARS = ['COLLECTOR_SERVICE_KEYS', 'DEV_TENANT_ID', 'DEV_ESTABLISHMENT_ID', 'DEV_DEVICE_ID'] as const;
 
 const rawSchema = z.object({
   APP_ENV: z.enum(APP_ENVS, { error: 'APP_ENV deve ser dev, homolog ou prod' }),
   PORT: positiveInt('PORT').default(3001),
   LOG_LEVEL: z.enum(LOG_LEVELS, { error: 'LOG_LEVEL inválido' }).optional(),
   ARP_DATABASE_URL: requiredString('ARP_DATABASE_URL'),
-  // Banco `app`, papel somente leitura `genus_coletor_leitura` (docs/totem-contrato.md §2 e §4).
-  // Autentica a chave do aparelho (totem) e lê os candidatos reais. Obrigatória sem candidatos fictícios.
+  // Banco `app`, papel `genus_coletor_leitura` (docs/totem-contrato.md §2 e §4). Autentica a chave do
+  // aparelho (totem), lê os candidatos reais e grava o log de reconhecimento (só INSERT nessa tabela).
+  // Obrigatória sem candidatos fictícios e fora de dev.
   APP_READONLY_DATABASE_URL: z.string().optional(),
   ENGINE_URL: requiredString('ENGINE_URL'),
   ENGINE_API_KEY: requiredString('ENGINE_API_KEY'),
@@ -47,15 +52,17 @@ const rawSchema = z.object({
     }, 'MASTER_KEY deve ter 64 caracteres hexadecimais'),
   ENGINE_TIMEOUT_MS: positiveInt('ENGINE_TIMEOUT_MS').default(800),
   ENGINE_MAX_CONCURRENCY: positiveInt('ENGINE_MAX_CONCURRENCY').default(4),
+  // Só dev (ver DEV_ONLY_AUTH_VARS).
   COLLECTOR_SERVICE_KEYS: z
-    .string({ error: 'COLLECTOR_SERVICE_KEYS é obrigatória' })
+    .string()
     .transform((v) =>
       v
         .split(',')
         .map((k) => k.trim())
         .filter((k) => k.length > 0),
     )
-    .pipe(z.array(z.string()).min(1, 'COLLECTOR_SERVICE_KEYS precisa de ao menos uma chave')),
+    .pipe(z.array(z.string()).min(1, 'COLLECTOR_SERVICE_KEYS precisa de ao menos uma chave'))
+    .optional(),
   MAX_IMAGE_BYTES: positiveInt('MAX_IMAGE_BYTES').default(1_048_576),
   FAKE_CANDIDATES_ENABLED: strictBool('FAKE_CANDIDATES_ENABLED'),
   FAKE_CANDIDATES_COUNT: positiveInt('FAKE_CANDIDATES_COUNT').default(20),
@@ -65,9 +72,10 @@ const rawSchema = z.object({
   // Dias de guarda dessas imagens, contados de quando o servidor as recebeu. Prazo [A CONFIRMAR] (jurídico).
   FRAUD_RETENTION_DAYS: positiveInt('FRAUD_RETENTION_DAYS').default(30),
   EXPOSE_TIMINGS: strictBool('EXPOSE_TIMINGS').default(false),
-  DEV_TENANT_ID: positiveInt('DEV_TENANT_ID'),
-  DEV_ESTABLISHMENT_ID: positiveInt('DEV_ESTABLISHMENT_ID'),
-  DEV_DEVICE_ID: positiveInt('DEV_DEVICE_ID'),
+  // Só dev: contexto fixo do aparelho no modo da chave de serviço e conta da galeria fictícia.
+  DEV_TENANT_ID: positiveInt('DEV_TENANT_ID').optional(),
+  DEV_ESTABLISHMENT_ID: positiveInt('DEV_ESTABLISHMENT_ID').optional(),
+  DEV_DEVICE_ID: positiveInt('DEV_DEVICE_ID').optional(),
   // Fila (docs/SPEC-nsr-fila.md §9). URL sem senha; a senha vem separada e nunca é logada.
   VALKEY_URL: z
     .string()
@@ -90,14 +98,18 @@ export interface Env {
   port: number;
   logLevel: string;
   arpDatabaseUrl: string;
-  /** Ausente = sem rota do totem e sem candidatos reais (só dev com candidatos fictícios). */
+  /** Ausente = sem chave do aparelho e sem candidatos reais (só dev, modo da chave de serviço e galeria fictícia). */
   appReadonlyDatabaseUrl: string | undefined;
   engineUrl: string;
   engineApiKey: string;
   masterKey: string;
   engineTimeoutMs: number;
   engineMaxConcurrency: number;
-  serviceKeys: string[];
+  /**
+   * Só em dev: `/coletor/*` por chave de serviço compartilhada, com o aparelho fixo da configuração.
+   * Ausente = `/coletor/*` exige a chave do aparelho (`X-Device-Key`). Sempre ausente em homolog e prod.
+   */
+  devServiceKeyAuth: DevServiceKeyAuth | undefined;
   maxImageBytes: number;
   fakeCandidatesEnabled: boolean;
   fakeCandidatesCount: number;
@@ -105,14 +117,20 @@ export interface Env {
   fraudFramesDir: string;
   fraudRetentionDays: number;
   exposeTimings: boolean;
+  /** Conta da galeria fictícia (só com FAKE_CANDIDATES_ENABLED, que é só dev). */
   devTenantId: number;
-  devEstablishmentId: number;
-  devDeviceId: number;
   /** Ausente = a api sobe sem fila (a publicação é opcional; o resgate cobre). */
   valkeyUrl: string | undefined;
   valkeyPassword: string | undefined;
   queuePublishTimeoutMs: number;
   queueAttempts: number;
+}
+
+export interface DevServiceKeyAuth {
+  serviceKeys: string[];
+  tenantId: number;
+  establishmentId: number;
+  deviceId: number;
 }
 
 export class EnvError extends Error {
@@ -152,6 +170,16 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
     .map(([variable]) => ({ variable, message: 'ainda tem o placeholder TROQUE_ do arquivo de exemplo' }));
   if (placeholders.length > 0) throw new EnvError(placeholders);
 
+  if (raw.APP_ENV !== 'dev') {
+    // O modo da chave de serviço grava toda batida no `arp` (que não aceita correção) com a conta e o
+    // aparelho da configuração. Fora de dev isso seria uma porta dos fundos: não sobe.
+    const devOnly = DEV_ONLY_AUTH_VARS.filter((v) => raw[v] !== undefined).map((variable) => ({
+      variable,
+      message: 'proibida fora de dev: o coletor autentica pela chave do aparelho (X-Device-Key)',
+    }));
+    if (devOnly.length > 0) throw new EnvError(devOnly);
+  }
+
   if (raw.APP_ENV === 'prod') {
     const problems: { variable: string; message: string }[] = [];
     if (raw.FAKE_CANDIDATES_ENABLED) {
@@ -160,19 +188,45 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
     if (raw.EXPOSE_TIMINGS) {
       problems.push({ variable: 'EXPOSE_TIMINGS', message: 'proibido em prod' });
     }
-    if (raw.COLLECTOR_SERVICE_KEYS.some((k) => k.length < MIN_PROD_SERVICE_KEY_LENGTH)) {
-      problems.push({
-        variable: 'COLLECTOR_SERVICE_KEYS',
-        message: `em prod cada chave precisa ter ${MIN_PROD_SERVICE_KEY_LENGTH} caracteres ou mais`,
-      });
-    }
     if (problems.length > 0) throw new EnvError(problems);
+  }
+
+  // Modo da chave de serviço (só dev): exige o aparelho fixo completo.
+  let devServiceKeyAuth: DevServiceKeyAuth | undefined;
+  if (raw.COLLECTOR_SERVICE_KEYS !== undefined) {
+    const missing = (['DEV_TENANT_ID', 'DEV_ESTABLISHMENT_ID', 'DEV_DEVICE_ID'] as const)
+      .filter((v) => raw[v] === undefined)
+      .map((variable) => ({ variable, message: 'obrigatória com COLLECTOR_SERVICE_KEYS (modo de dev)' }));
+    if (missing.length > 0) throw new EnvError(missing);
+    devServiceKeyAuth = {
+      serviceKeys: raw.COLLECTOR_SERVICE_KEYS,
+      tenantId: raw.DEV_TENANT_ID!,
+      establishmentId: raw.DEV_ESTABLISHMENT_ID!,
+      deviceId: raw.DEV_DEVICE_ID!,
+    };
+  }
+
+  // Sem chave de serviço, a chave do aparelho é conferida no banco `app`.
+  if (devServiceKeyAuth === undefined && raw.APP_READONLY_DATABASE_URL === undefined) {
+    throw new EnvError([
+      {
+        variable: 'APP_READONLY_DATABASE_URL',
+        message: 'obrigatória para autenticar o aparelho (ou, só em dev, defina COLLECTOR_SERVICE_KEYS)',
+      },
+    ]);
   }
 
   // Sem candidatos fictícios, os candidatos vêm do banco `app`.
   if (!raw.FAKE_CANDIDATES_ENABLED && raw.APP_READONLY_DATABASE_URL === undefined) {
     throw new EnvError([
       { variable: 'APP_READONLY_DATABASE_URL', message: 'obrigatória quando FAKE_CANDIDATES_ENABLED=false' },
+    ]);
+  }
+
+  // Todo reconhecimento é gravado no banco `app`: fora de dev não há como subir sem ele.
+  if (raw.APP_ENV !== 'dev' && raw.APP_READONLY_DATABASE_URL === undefined) {
+    throw new EnvError([
+      { variable: 'APP_READONLY_DATABASE_URL', message: 'obrigatória em homolog e prod (log de reconhecimento)' },
     ]);
   }
 
@@ -192,7 +246,7 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
     masterKey: raw.MASTER_KEY,
     engineTimeoutMs: raw.ENGINE_TIMEOUT_MS,
     engineMaxConcurrency: raw.ENGINE_MAX_CONCURRENCY,
-    serviceKeys: raw.COLLECTOR_SERVICE_KEYS,
+    devServiceKeyAuth,
     maxImageBytes: raw.MAX_IMAGE_BYTES,
     fakeCandidatesEnabled: raw.FAKE_CANDIDATES_ENABLED,
     fakeCandidatesCount: raw.FAKE_CANDIDATES_COUNT,
@@ -200,9 +254,7 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
     fraudFramesDir: raw.FRAUD_FRAMES_DIR,
     fraudRetentionDays: raw.FRAUD_RETENTION_DAYS,
     exposeTimings: raw.EXPOSE_TIMINGS,
-    devTenantId: raw.DEV_TENANT_ID,
-    devEstablishmentId: raw.DEV_ESTABLISHMENT_ID,
-    devDeviceId: raw.DEV_DEVICE_ID,
+    devTenantId: raw.DEV_TENANT_ID ?? 1,
     valkeyUrl: raw.VALKEY_URL,
     valkeyPassword: raw.VALKEY_PASSWORD,
     queuePublishTimeoutMs: raw.QUEUE_PUBLISH_TIMEOUT_MS,

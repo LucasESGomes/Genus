@@ -31,7 +31,8 @@ Variáveis de cada environment:
 | Variável | Uso |
 |---|---|
 | `baseUrl` | Endereço da API (`http://localhost:3001` em dev) |
-| `serviceKey` | Chave de serviço (`X-Service-Key`). Tipo **secret**, vazia no arquivo |
+| `serviceKey` | Só dev: chave de serviço (`X-Service-Key`, aparelho fixo). Tipo **secret**, vazia no arquivo |
+| `deviceKey` | Chave do aparelho (`X-Device-Key`), gerada no painel do RH. A única credencial do coletor em homolog e prod. Tipo **secret**, vazia no arquivo |
 | `maxResponseMs` | Tempo máximo, em ms, que um request pode levar |
 | `stubControlUrl` | Só no runner local: controle do stub da engine. Vazia no uso manual |
 
@@ -55,10 +56,11 @@ Se o Postman criou pastas como `postman/.postman/`, `postman/postman/` ou `postm
 | `homolog` | API de homologação. Use antes de liberar uma versão |
 | `prod` | Produção. Só health e leitura. Testes que gravam batidas não rodam em prod |
 
-## 4. Chave de serviço
+## 4. Chave de serviço (dev) e chave do aparelho (homolog e prod)
 
-- Em dev, a chave é a primeira de `COLLECTOR_SERVICE_KEYS` em `apps/collector-api/.env.dev` (criada por `pnpm setup:dev`).
-- Preencha `serviceKey` **só no valor atual** (Current value) do environment, no próprio Postman. Nunca no arquivo YAML.
+- Em dev, a chave de serviço é a primeira de `COLLECTOR_SERVICE_KEYS` em `apps/collector-api/.env.dev` (criada por `pnpm setup:dev`). Ela não existe fora de dev.
+- Em homolog e prod, crie um aparelho no painel do RH (Aparelhos) e use a chave mostrada uma única vez em `deviceKey`. A batida fica registrada nesse aparelho, na conta dele.
+- Preencha `serviceKey` e `deviceKey` **só no valor atual** (Current value) do environment, no próprio Postman. Nunca no arquivo YAML.
 - Não cole a chave em chat, issue, PR nem commit.
 
 ## 5. Rodar no terminal (Postman CLI)

@@ -213,6 +213,8 @@ Termos do super_admin (`contas` e `tentativas_login`): `motivo_suspensao` → `s
 
 Termos das tentativas reprovadas (`tentativas_reprovadas` → `rejectedAttempts`): `sequencia_aparelho` → `deviceSequence`, `capturada_em` → `capturedAt`, `recebida_em` → `receivedAt`, `nota_vivacidade` → `livenessScore`, `limiar_vivacidade` → `livenessThreshold`, `foto_chave` → `photoKey`, `foto_sha256` → `photoSha256` (os dois nunca saem na API), `foto_mime` → `photoMime`, `foto_tamanho_bytes` → `photoSizeBytes`, `foto_apagada_em` → `photoDeletedAt`, `decidida_por_id` → `decidedById`, `decidida_em` → `decidedAt`, `nota_decisao` → `decisionNote`. `status` grava `pendente`, `fraude_confirmada` ou `alarme_falso`.
 
+Termos do log de reconhecimento (`reconhecimentos_faciais` → `facialRecognitions`): `realizado_em` → `performedAt`, `resultado` → `outcome` (valores em português), `eh_batida_registrada` → `isPunchRecorded`, `quantidade_candidatos` / `_cache_acertos` / `_cache_faltas` → `candidateCount` / `cacheHitCount` / `cacheMissCount`, `imagem_tamanho_bytes` → `imageSizeBytes`, `distancia_melhor` → `bestDistance`, `saturacao_media` / `_desvio` → `saturationMean` / `saturationStd`, `etapas_engine` → `engineStages`, `engine_status_http` → `engineHttpStatus`, `nome_erro` → `errorName`. É só-INSERT e não tem FK (o log não pode falhar por referência).
+
 Termos do convite (`convites_usuario`): `nome` → `name`, `papel` → `role`, `cpf_hash` → `cpfHash`, `token_hash` → `tokenHash` (os dois nunca saem na API), `tentativas` → `attempts`, `expira_em` → `expiresAt`, `aceito_em` → `acceptedAt`, `usuario_id` → `userId`, `criado_por_id` → `createdById`. `status` grava `pendente`, `aceito` ou `revogado`; `expirado` é derivado de `expira_em`.
 
 ### 12.2 Glossário de tabelas
@@ -304,6 +306,7 @@ Termos do convite (`convites_usuario`): `nome` → `name`, `papel` → `role`, `
 | `estabelecimentos_feriados` | `establishmentHolidays` | `auditorias` | `auditLogs` |
 | `parametros_legais` | `legalParameters` | | |
 | `tentativas_login` | `loginAttempts` | `convites_usuario` | `userInvites` |
+| `reconhecimentos_faciais` | `facialRecognitions` | | |
 
 **Ainda fora da convenção neste schema** (a pluralização das tabelas não mexeu nisto): colunas `ativo`, `folga`, `vigencia_inicio`/`vigencia_fim`, `criado_por`/`decidido_por` e `competencia` (o padrão pede `eh_ativo`, `data_inicio`/`data_fim`, `criado_por_id`/`decidido_por_id`), e nomes de constraint e índice no estilo do Postgres (`empresa_cnpj_unico`, `idx_ajuste_pendente`) em vez de `pk_`/`fk_`/`uq_`/`ck_`. Os nomes de constraint ainda levam o nome antigo, no singular, da tabela. Alinhar tudo é uma migration à parte, antes de existir dado.
 

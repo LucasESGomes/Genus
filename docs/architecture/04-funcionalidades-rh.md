@@ -52,7 +52,7 @@ Quase tudo é **um módulo novo no `api-portal` (Fastify) + tabelas novas no ban
 | `gestor` (**opcional**) | Desativado por padrão. Quando habilitado: ver os subordinados diretos e aprovar ajustes e férias da equipe | Ver CID, arquivo de atestado e salário; fechar o mês | Subordinados diretos (`gestor_id`) dentro do estabelecimento |
 | `contador` | Baixar a exportação da folha (RF59) para calcular bônus | Alterar dados; ver CID e salário | Estabelecimentos atribuídos |
 | `colaborador` | Ver o próprio ponto, espelho, banco e férias; enviar atestado; pedir ajuste e férias; dar ciência no espelho | Ver dados de outros | Só os próprios dados (`/me/*`) |
-| `super_admin` (plataforma Genus) | Painel geral: lista de empresas, status da conta, uso, configurações técnicas, logs de erro e integração, sem dados pessoais. Resetar senha, desbloquear usuário, ativar e desativar funcionalidades por empresa. Detalhado na seção *Super Admin* (§3) | Acessar dados de colaboradores, batidas, atestados, salários ou CID; alterar registros do cliente | Plataforma, fora da área do cliente |
+| `super_admin` (plataforma Genus) | Painel geral: lista de empresas, status da conta, uso, configurações técnicas, logs de erro e integração. Ver cada reconhecimento facial, com o nome do colaborador identificado, notas e tempos (decisão de 30/11/2026, **[A CONFIRMAR]** base legal e contrato de operador). Resetar senha, desbloquear usuário, ativar e desativar funcionalidades por empresa. Detalhado na seção *Super Admin* (§3) | Acessar CPF, cadastro de colaboradores, atestados, salários ou CID; alterar registros do cliente | Plataforma, fora da área do cliente |
 
 **Gestor opcional:** o papel só existe se o `admin` o habilitar na configuração da conta, quando o cliente vê necessidade. Sem gestor, os pedidos de ajuste vão direto para a fila do RH (G5) e as férias têm uma instância só (G9, RF41).
 
@@ -447,7 +447,7 @@ O quadro marca o módulo como "MVP / Fase 2" sem dividir. **Decidido em 18/11/20
 
 ### Super Admin (painel da operação Genus)
 
-**Não é módulo do cliente.** É o painel da equipe Genus para operar a plataforma: contas, status, uso e saúde técnica. Não mostra dado de colaborador, batida, atestado, biometria nem CID (§1.4). Sem RF próprio: atende §1.4 (papel `super_admin`), §7.2 (auditoria) e `security-lgpd.md` §5. Contrato da api e do portal: `docs/prompts/super-admin-contrato.md`; fonte da verdade em `apps/api/src/modules/super-admin/contract.ts`. Tela: `/admin` em `apps/portal`.
+**Não é módulo do cliente.** É o painel da equipe Genus para operar a plataforma: contas, status, uso e saúde técnica. Não mostra CPF, atestado, biometria nem CID; do colaborador, só o nome na lista de reconhecimentos (§1.4). Sem RF próprio: atende §1.4 (papel `super_admin`), §7.2 (auditoria) e `security-lgpd.md` §5. Contrato da api e do portal: `docs/prompts/super-admin-contrato.md`; fonte da verdade em `apps/api/src/modules/super-admin/contract.ts`. Tela: `/admin` em `apps/portal`.
 
 **Acesso:** guarda `authorize('super_admin')` no escopo de `/portal/super-admin`, antes da validação. Cliente (`admin`, `rh`, `gestor`, `contador`, `colaborador`) recebe 403. Super_admin sem 2FA recebe 403 `MFA_REQUIRED`, e a sessão só serve para `/auth/two-factor/*`; o portal leva para `/admin/ativar-2fa`. Sem sessão, 401.
 
@@ -457,7 +457,7 @@ O quadro marca o módulo como "MVP / Fase 2" sem dividir. **Decidido em 18/11/20
 - Índices novos: `idx_auditoria_usuario (usuario_id, id DESC)` e `idx_sessao_conta (conta_id, expira_em DESC)`.
 - Retenção de `tentativas_login`: **90 dias [A CONFIRMAR]** (limpeza por job; a linha sai só pela rotina, nunca por UPDATE).
 
-**Endpoints** (prefixo `/portal/super-admin`, 20 rotas; `window` = `24h` | `7d` | `30d`, padrão `24h`):
+**Endpoints** (prefixo `/portal/super-admin`, 22 rotas; `window` = `24h` | `7d` | `30d`, padrão `24h`):
 
 | Área | Método e caminho | Uso |
 |---|---|---|
@@ -477,6 +477,8 @@ O quadro marca o módulo como "MVP / Fase 2" sem dividir. **Decidido em 18/11/20
 | Reconhecimento | `GET /recognition/summary` | Agregado da janela (contagens, escores, histograma de vivacidade) |
 | | `GET /recognition/series` | Série por hora ou dia (`bucket`) |
 | | `GET /recognition/devices` | Agregado por aparelho |
+| | `GET /recognition/performance` | Velocidade média, p50, p95 e máximo por etapa; resultados; tempo e descriptografia por quantidade de candidatos ([SPEC](../SPEC-log-reconhecimento.md)) |
+| | `GET /recognition/attempts` | Cada reconhecimento, paginado: resultado, colaborador identificado, notas e duração de cada etapa |
 | Estatísticas | `GET /stats/overview` | Contas, colaboradores, aparelhos, batidas por dia, taxa processada, uso dos módulos, top contas |
 | | `GET /stats/tenants/:tenantId` | Mesmos números, para uma conta |
 | | `GET /stats/growth` | Série mensal (1 a 36 meses) |
@@ -490,26 +492,25 @@ O quadro marca o módulo como "MVP / Fase 2" sem dividir. **Decidido em 18/11/20
 - Criar conta: CNPJ com dígito verificador (400 `CNPJ_INVALIDO`); e-mail do admin já existente na plataforma (409 `EMAIL_IN_USE`); sem `MASTER_KEY` no ambiente (503 `MASTER_KEY_AUSENTE`). A DEK da empresa é criada e guardada cifrada pela `MASTER_KEY`.
 - Revogar sessão exige motivo e grava `session` + `exclusao`.
 - **Sinalização de IP:** `flagged` por `muitas_falhas` ou `muitas_contas` (contas distintas tentadas a partir do mesmo IP). Os limiares e a janela padrão são **[A CONFIRMAR]**. Sinalizar não bloqueia nenhum IP nem login.
-- Toda resposta é `strictObject`: nenhum CPF, nome de colaborador, batida individual, biometria, `_hash`, `_cifrado`, `email_hash`, token ou segredo. Única exceção: `token do convite`, só na criação da conta.
+- Toda resposta é `strictObject`: nenhum CPF, biometria, `_hash`, `_cifrado`, `email_hash`, token ou segredo. Única exceção: `token do convite`, só na criação da conta.
 
 **Auditoria:** `tenant` + `criacao`/`alteracao` (suspender e reativar com motivo); `tenant_admin` + `criacao`; `session` + `exclusao` (com motivo); `super_admin` + `criacao`/`alteracao` no bootstrap (`tenantId` nulo). Toda escrita é auditada na mesma transação.
-- **Leituras entre contas** (`audit_log`, `access_log`, `recognition_stats`, `tenant_stats`) gravam `leitura_sensivel` por requisição, com os filtros em `dados_depois`. `entidade_id` é o `tenantId` filtrado, ou `0` quando a consulta é de todas as contas.
+- **Leituras entre contas** (`audit_log`, `access_log`, `recognition_stats`, `facial_recognitions`, `tenant_stats`) gravam `leitura_sensivel` por requisição, com os filtros em `dados_depois`. `entidade_id` é o `tenantId` filtrado, ou `0` quando a consulta é de todas as contas.
 
 **LGPD:**
-- **Reconhecimento só em agregado** (§1.4): contagens e escores de `arp.entradas`, sem linha de batida. `notRecognized`, `livenessFailed`, `latencyP50Ms` e `latencyP95Ms` saem sempre `null`, porque o arp não guarda tentativas falhas nem latência.
+- **Reconhecimento:** `summary`, `series` e `devices` agregam `arp.entradas`; `notRecognized`, `livenessFailed`, `latencyP50Ms` e `latencyP95Ms` vêm do log `reconhecimentos_faciais` (`null` quando não há registro no período). `attempts` é a única resposta com nome de colaborador e reconhecimento individual; cada leitura grava `leitura_sensivel` (`facial_recognitions`). Nunca CPF, foto nem embedding.
 - Nenhum dado de saúde (atestado, CID, texto de OCR) e nenhuma biometria aparece em tela ou endpoint do painel.
 - **Tentativas de login:** o e-mail entra só como HMAC-SHA256 (`email_hash`); IP e agente de usuário ficam para investigar abuso. Retenção de 90 dias **[A CONFIRMAR]**.
 - **Chave mestra:** a `MASTER_KEY` (KEK) passou a existir também no processo da api do RH, só para criar a DEK de uma empresa nova. Ela não é guardada nem logada (`security-lgpd.md` §2).
 - **Bootstrap do super_admin** por ambiente: `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_NAME`, `SUPER_ADMIN_PASSWORD_HASH` (scrypt do Better Auth, preferido em prod) ou `SUPER_ADMIN_PASSWORD` (só dev). Senha e hash nunca vão para log nem para auditoria.
-- Acesso excepcional do super_admin a dados de um cliente continua **fora** deste painel (§9, item 22). Este painel não abre dado de colaborador.
+- Acesso excepcional do super_admin a dados de um cliente continua **fora** deste painel (§9, item 22). Do colaborador, este painel só abre o nome na lista de reconhecimentos.
 
 **Variáveis de ambiente (`apps/api`):** `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_NAME`, `SUPER_ADMIN_PASSWORD_HASH` ou `SUPER_ADMIN_PASSWORD`, `MASTER_KEY` (64 hex), `VALKEY_URL` e `COLLECTOR_API_URL` (o último, usado pelo check `collector_api` do `GET /system-health`). Todas são opcionais no código; em produção, a api avisa em log quando faltam (`warn`).
 
 **Pendente, para a equipe do ponto (fora do escopo deste módulo):**
-- **Gravar as tentativas de reconhecimento** (não reconhecida, falha de vivacidade, latência e IP do aparelho). Hoje `arp.entradas` só tem as batidas aceitas. Sem isso, `notRecognized`, `livenessFailed`, `latencyP50Ms` e `latencyP95Ms` ficam `null`. É mudança no coletor e no `rep-core`.
 - **Índice `entradas (conta_id, marcado_em)`** para o painel de reconhecimento por período (a consulta filtra por conta e janela de tempo).
 
-**Pendente, deste módulo:** tela de acesso excepcional (§9, item 22); alerta ao super_admin quando um IP passar do limiar; exportação da trilha.
+**Pendente, deste módulo:** prazo de guarda do log de reconhecimento **[A CONFIRMAR]**; tela de acesso excepcional (§9, item 22); alerta ao super_admin quando um IP passar do limiar; exportação da trilha.
 
 ---
 

@@ -48,7 +48,7 @@ services:
       EXPOSE_TIMINGS: ${EXPOSE_TIMINGS:-true}
       # Dias de guarda das imagens de fraude; depois são apagadas em definitivo. Prazo [A CONFIRMAR].
       FRAUD_RETENTION_DAYS: ${FRAUD_RETENTION_DAYS:-30}
-      # Contexto fixo provisório do aparelho.
+      # SÓ DEV (APP_ENV=dev): aparelho fixo do modo da chave de serviço. Fora de dev a api recusa subir com eles.
       DEV_TENANT_ID: ${DEV_TENANT_ID:-1}
       DEV_ESTABLISHMENT_ID: ${DEV_ESTABLISHMENT_ID:-1}
       DEV_DEVICE_ID: ${DEV_DEVICE_ID:-1}

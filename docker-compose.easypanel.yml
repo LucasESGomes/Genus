@@ -218,7 +218,8 @@ services:
       MASTER_KEY: ${MASTER_KEY}
       ENGINE_TIMEOUT_MS: ${ENGINE_TIMEOUT_MS:-800}
       ENGINE_MAX_CONCURRENCY: ${ENGINE_MAX_CONCURRENCY:-4}
-      COLLECTOR_SERVICE_KEYS: ${COLLECTOR_SERVICE_KEYS:?}
+      # Sem COLLECTOR_SERVICE_KEYS nem DEV_*: em prod cada aparelho usa a própria chave (X-Device-Key)
+      # e a api recusa subir se elas aparecerem. Não as repasse, mesmo que estejam no .env do Easypanel.
       QUEUE_PUBLISH_TIMEOUT_MS: ${QUEUE_PUBLISH_TIMEOUT_MS:-250}
       QUEUE_ATTEMPTS: ${QUEUE_ATTEMPTS:-5}
       FAKE_CANDIDATES_ENABLED: "false"

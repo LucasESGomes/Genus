@@ -125,7 +125,7 @@ describe('POST /coletor/totem/batidas', () => {
     expect(withDeviceKey.json()).toEqual({ error: 'Não autorizado', code: 'UNAUTHORIZED' });
   });
 
-  it('a rota de serviço segue igual: chave de serviço, contexto fixo de dev', async () => {
+  it('em dev, com COLLECTOR_SERVICE_KEYS, /coletor/* segue no modo de dev: chave de serviço, aparelho fixo', async () => {
     const a = await start();
     const res = await postPunch(a, { deviceSequence: 7 });
     expect(res.statusCode).toBe(200);
@@ -255,5 +255,80 @@ describe('GET /coletor/totem/batidas/jobs/:jobId', () => {
       headers: { 'x-device-key': KEY },
     });
     expect(res.statusCode).toBe(404);
+  });
+});
+
+/**
+ * Fora de dev (aqui, homolog) não existe chave de serviço nem aparelho fixo: `/coletor/*` autentica pela
+ * chave do aparelho, e a conta, o estabelecimento e o aparelho da batida vêm dela.
+ */
+describe('/coletor/* fora de dev: só a chave do aparelho', () => {
+  const NO_DEV_AUTH = { COLLECTOR_SERVICE_KEYS: '', DEV_TENANT_ID: '', DEV_ESTABLISHMENT_ID: '', DEV_DEVICE_ID: '' };
+  const startHomolog = () => start({ APP_ENV: 'homolog', ...NO_DEV_AUTH });
+
+  async function postCollector(a: TestApp, headers: Record<string, string>, opts: FormOptions = {}) {
+    const { payload, headers: form } = await multipartBody(opts);
+    return a.app.inject({ method: 'POST', url: '/coletor/batidas', payload, headers: { ...form, ...headers } });
+  }
+
+  it('o env recusa subir em homolog com qualquer variável do modo de dev', async () => {
+    for (const variable of Object.keys(NO_DEV_AUTH)) {
+      const env = { APP_ENV: 'homolog', ...NO_DEV_AUTH, [variable]: variable === 'COLLECTOR_SERVICE_KEYS' ? SERVICE_KEY : '1' };
+      await expect(start(env)).rejects.toThrow(new RegExp(`${variable}: proibida fora de dev`));
+    }
+  });
+
+  it('chave do aparelho: 200, batida do aparelho da chave, origem coletor', async () => {
+    const a = await startHomolog();
+    const res = await postCollector(a, { 'x-device-key': OTHER_KEY }, { deviceSequence: 4 });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data).toMatchObject({ outcome: 'registered', jobId: punchJobId(otherDeviceId, 4) });
+    const rows = await entries();
+    expect(rows).toHaveLength(1);
+    expect(Number(rows[0].aparelho_id)).toBe(otherDeviceId);
+  });
+
+  it('a chave de serviço não vale; chave errada, ausente ou inativa: 401 e nada gravado', async () => {
+    const a = await startHomolog();
+    await seedDevice(app, { tenantId: TENANT, establishmentId: ESTABLISHMENT, key: 'gk_inativa', active: false });
+    const attempts: Record<string, string>[] = [
+      { 'x-service-key': SERVICE_KEY },
+      { 'x-device-key': 'gk_errada' },
+      { 'x-device-key': 'gk_inativa' },
+      {},
+    ];
+    for (const headers of attempts) {
+      const res = await postCollector(a, headers);
+      expect(res.statusCode).toBe(401);
+      expect(res.json()).toEqual({ error: 'Chave do aparelho inválida', code: 'CHAVE_APARELHO_INVALIDA' });
+    }
+    expect(await entries()).toHaveLength(0);
+    expect(stub.calls.recognize).toBe(0);
+  });
+
+  it('job: só o do próprio aparelho', async () => {
+    const a = await startHomolog();
+    await postCollector(a, { 'x-device-key': KEY }, { deviceSequence: 1 });
+    await postCollector(a, { 'x-device-key': OTHER_KEY }, { deviceSequence: 1 });
+    const get = (jobId: string) =>
+      a.app.inject({ method: 'GET', url: `/coletor/batidas/jobs/${jobId}`, headers: { 'x-device-key': KEY } });
+    expect((await get(punchJobId(deviceId, 1))).statusCode).toBe(200);
+    expect((await get(punchJobId(otherDeviceId, 1))).statusCode).toBe(404);
+  });
+
+  it('a listagem por colaborador não existe (é do portal, com sessão e papel)', async () => {
+    const a = await startHomolog();
+    const res = await a.app.inject({
+      method: 'GET',
+      url: '/coletor/batidas?employeeId=1',
+      headers: { 'x-device-key': KEY },
+    });
+    expect(res.statusCode).toBe(404);
+  });
+
+  it('o totem continua no ar ao lado', async () => {
+    const a = await startHomolog();
+    const res = await postTotem(a, { 'x-device-key': KEY }, { deviceSequence: 1 });
+    expect(res.statusCode).toBe(200);
   });
 });

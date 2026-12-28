@@ -42,6 +42,7 @@
   - a api do RH monta a pasta **somente leitura**, decifra em memória, confere o SHA-256 e responde `no-store`. Falha de autenticação (GCM) ou de hash é erro com log `critical`;
   - só `rh` e `admin`, no escopo de estabelecimento. Cada visualização grava `leitura_sensivel` (`rejected_attempt.photo_viewed`). A tela não tem miniaturas;
   - sem embedding e sem identificação: a engine recusa antes de extrair o rosto. O aviso está no termo do totem.
+- **Log de reconhecimento** (`rh.reconhecimentos_faciais`, [SPEC](../SPEC-log-reconhecimento.md)): notas, tempos, resultado e `colaborador_id`; sem imagem, embedding, CPF ou nome. O coletor só insere; a api do RH só lê. Prazo de guarda **[A CONFIRMAR]**.
 - **[A CONFIRMAR]** Base legal e prazo de retenção da biometria e das fotos, inclusive os 30 dias das tentativas reprovadas (`01` §6, item 7).
 
 ## 5. Acesso e auditoria
@@ -49,7 +50,7 @@
 - Princípio do menor privilégio: papel (`rh`/`gestor`/`colaborador`) **e** escopo (conta, equipe, próprio).
 - `admin` (cliente) e `contador` **não** leem dado de saúde; o `contador` só baixa exportações e espelhos.
 - `super_admin` (operação do Genus) **não** lê dado de saúde nem biometria de cliente; o acesso excepcional exige justificativa e gera evento `critical`.
-- **Painel do super_admin** (`/portal/super-admin`, `apps/api/src/modules/super-admin/`): só agregados e metadados (contagens, taxas, IPs, quem entrou e quando). Nenhuma resposta traz CPF, nome de colaborador, batida individual, biometria, atestado ou CID. Os objetos de resposta são estritos: campo fora do contrato quebra a serialização em vez de vazar. Toda leitura entre contas grava `leitura_sensivel`.
+- **Painel do super_admin** (`/portal/super-admin`, `apps/api/src/modules/super-admin/`): agregados e metadados (contagens, taxas, IPs, quem entrou e quando) e, por decisão de 30/11/2026, cada reconhecimento facial com o nome do colaborador, notas e tempos (`/recognition/attempts`, auditado como `facial_recognitions`) **[A CONFIRMAR]** base legal e contrato de operador. Nenhuma resposta traz CPF, biometria, atestado ou CID. Os objetos de resposta são estritos: campo fora do contrato quebra a serialização em vez de vazar. Toda leitura entre contas grava `leitura_sensivel`.
 - **Tentativas de login** (`rh.tentativas_login`): o e-mail entra só como HMAC-SHA256 (`email_hash`), nunca em claro, junto com IP e agente de usuário. Retenção de 90 dias **[A CONFIRMAR]**.
 - **Bootstrap do super_admin por ambiente:** `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_NAME` e `SUPER_ADMIN_PASSWORD_HASH` (hash scrypt do Better Auth, preferido em produção) ou `SUPER_ADMIN_PASSWORD` (só dev). Senha e hash nunca vão para log, resposta nem auditoria. Em produção, sem essas variáveis, a api avisa em log com `warn`.
 - Trilha imutável (`logs_auditoria`): alteração **e** leitura de dado sensível. Detalhes em `database.md` §11.
@@ -88,6 +89,6 @@ Acesso, correção, portabilidade, exclusão e revogação precisam ter caminho 
 | Tentativa reprovada: foto e dados | sim (foto auditada como `leitura_sensivel`) | sim (idem) | não | não | não | não |
 | Parecer sobre a tentativa e limiar de vivacidade | sim [A CONFIRMAR] | sim [A CONFIRMAR] | não | não | não | não |
 
-O `super_admin` não tem nenhuma linha desta tabela: o painel dele só mostra agregados e metadados (§5).
+O `super_admin` não tem nenhuma linha desta tabela: o painel dele mostra agregados, metadados e o log de reconhecimento facial (§5).
 
 Mensagens de erro não repetem CPF, PIN, nome nem valor enviado. A trilha de auditoria troca por `[alterado]` as chaves que parecem segredo ou dado sensível. O totem responde do mesmo jeito para CPF inexistente e PIN errado (401 `CPF_OU_PIN_INVALIDO`) e bloqueia após 5 erros em 15 min por IP (429).

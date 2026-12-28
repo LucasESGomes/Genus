@@ -23,13 +23,17 @@ export interface AppDeps {
   queuePublisher: QueuePublisher;
   punchService: PunchService;
   punchStatusService: PunchStatusService;
-  deviceAuthenticator: DeviceAuthenticator;
   /**
-   * Autentica `/coletor/totem/*` pela chave do aparelho (`X-Device-Key`, banco `app`).
-   * Ausente = o escopo do totem não é registrado (404).
+   * Autentica pela chave do aparelho (`X-Device-Key`, conferida no banco `app`) o `/coletor/totem/*`
+   * e, fora do modo de dev, o `/coletor/*`. Ausente = só existe o modo de dev (sem banco `app`).
    */
-  totemDeviceAuthenticator?: DeviceAuthenticator;
-  serviceKeys: string[];
+  deviceAuthenticator?: DeviceAuthenticator;
+  /**
+   * SÓ DEV: `/coletor/*` por chave de serviço compartilhada (`X-Service-Key`), com o aparelho fixo de
+   * `deviceAuthenticator`. O container só preenche com APP_ENV=dev, e o env recusa as variáveis fora
+   * de dev. Ausente = `/coletor/*` exige a chave do aparelho.
+   */
+  devServiceKeyAuth?: { serviceKeys: string[]; deviceAuthenticator: DeviceAuthenticator };
   maxImageBytes: number;
   exposeTimings: boolean;
   /** Swagger em /docs. Só true com APP_ENV=dev; mesmo assim só atende 127.0.0.1/::1. */
@@ -63,29 +67,50 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   await app.register(healthRoutes, { pool: deps.pool, engine: deps.engine, queue: deps.queuePublisher });
 
-  await app.register(
-    async (scope) => {
-      registerServiceKeyAuth(scope, {
-        serviceKeys: deps.serviceKeys,
-        deviceAuthenticator: deps.deviceAuthenticator,
-        logger: deps.logger,
-      });
-      await scope.register(punchRoutes, {
-        service: deps.punchService,
-        statusService: deps.punchStatusService,
-        exposeTimings: deps.exposeTimings,
-      });
-    },
-    { prefix: '/coletor' },
-  );
-
-  // Totem web: sem chave de serviço (o navegador não guarda segredo de serviço); a credencial é
-  // a chave do aparelho. Escopo irmão de /coletor, sem herdar o hook da chave de serviço.
-  const totemAuthenticator = deps.totemDeviceAuthenticator;
-  if (totemAuthenticator) {
+  // `/coletor/*`: a chave do aparelho diz a conta, o estabelecimento e o aparelho. O modo da chave de
+  // serviço (aparelho fixo da configuração) só existe em dev.
+  const devServiceKeyAuth = deps.devServiceKeyAuth;
+  const deviceAuthenticator = deps.deviceAuthenticator;
+  if (devServiceKeyAuth) {
     await app.register(
       async (scope) => {
-        registerDeviceKeyAuth(scope, { deviceAuthenticator: totemAuthenticator, logger: deps.logger });
+        registerServiceKeyAuth(scope, {
+          serviceKeys: devServiceKeyAuth.serviceKeys,
+          deviceAuthenticator: devServiceKeyAuth.deviceAuthenticator,
+          logger: deps.logger,
+        });
+        await scope.register(punchRoutes, {
+          service: deps.punchService,
+          statusService: deps.punchStatusService,
+          exposeTimings: deps.exposeTimings,
+          mode: 'service',
+        });
+      },
+      { prefix: '/coletor' },
+    );
+  } else if (deviceAuthenticator) {
+    await app.register(
+      async (scope) => {
+        // Escopo encapsulado: o hook vale só para as rotas registradas aqui, não para /coletor/totem.
+        registerDeviceKeyAuth(scope, { deviceAuthenticator, logger: deps.logger });
+        await scope.register(punchRoutes, {
+          service: deps.punchService,
+          statusService: deps.punchStatusService,
+          exposeTimings: deps.exposeTimings,
+          mode: 'device',
+        });
+      },
+      { prefix: '/coletor' },
+    );
+  } else {
+    throw new Error('collector-api: sem autenticação para /coletor (falta o banco app ou o modo de dev)');
+  }
+
+  // Totem web: a credencial é a chave do aparelho (o navegador não guarda segredo de serviço).
+  if (deviceAuthenticator) {
+    await app.register(
+      async (scope) => {
+        registerDeviceKeyAuth(scope, { deviceAuthenticator, logger: deps.logger });
         await scope.register(punchRoutes, {
           service: deps.punchService,
           statusService: deps.punchStatusService,

@@ -24,11 +24,14 @@ import type { Env } from './config/env';
 import { HttpEngineClient } from './engine/http-engine-client';
 import { startFraudFrameRetention } from './modules/punches/fraud-frame-retention';
 import { FsFraudFrameStore } from './modules/punches/fraud-frame-store';
+import { LoggerOnlyRecognitionLog, PgRecognitionLog } from './modules/punches/recognition-log';
 import { PunchRepository } from './modules/punches/repository';
 import { PunchService } from './modules/punches/service';
 import { PunchStatusService } from './modules/punches/status-service';
 
 const APP_ROOT = fileURLToPath(new URL('../', import.meta.url));
+
+const RECOGNITION_LOG_TIMEOUT_MS = 1000;
 
 /** Sem Valkey configurado (ou falha ao criar): a api sobe e as batidas só não são enfileiradas. */
 class DisabledQueuePublisher implements QueuePublisher {
@@ -103,6 +106,22 @@ export function createContainer(
     logger.error({ err: { name: err.name, code: (err as { code?: string }).code } }, 'pg(app): erro em conexão ociosa');
   });
 
+  // Mesmo banco e papel, em pool próprio: é a única conexão que escreve, e o GRANT só permite INSERT no
+  // log de reconhecimento. Prazos curtos: gravar o log não pode segurar a resposta da batida.
+  const logPool = env.appReadonlyDatabaseUrl
+    ? new pg.Pool({
+        connectionString: env.appReadonlyDatabaseUrl,
+        max: 3,
+        options: '-c default_transaction_read_only=off',
+        connectionTimeoutMillis: RECOGNITION_LOG_TIMEOUT_MS,
+        statement_timeout: RECOGNITION_LOG_TIMEOUT_MS,
+        query_timeout: RECOGNITION_LOG_TIMEOUT_MS,
+      })
+    : undefined;
+  logPool?.on('error', (err) => {
+    logger.error({ err: { name: err.name, code: (err as { code?: string }).code } }, 'pg(app, log): erro em conexão ociosa');
+  });
+
   let candidateProvider: CandidateProvider;
   if (env.fakeCandidatesEnabled) {
     candidateProvider = new FakeCandidateProvider({
@@ -140,6 +159,7 @@ export function createContainer(
     logger,
     queuePublisher,
     fraudFrames: new FsFraudFrameStore(fraudFramesDir, env.masterKey),
+    recognitionLog: logPool ? new PgRecognitionLog(logPool, logger) : new LoggerOnlyRecognitionLog(logger),
   });
   const punchStatusService = new PunchStatusService({ repository, queuePublisher, logger });
 
@@ -157,15 +177,19 @@ export function createContainer(
       queuePublisher,
       punchService,
       punchStatusService,
-      deviceAuthenticator: new FixedDeviceAuthenticator({
-        tenantId: env.devTenantId,
-        establishmentId: env.devEstablishmentId,
-        deviceId: env.devDeviceId,
-      }),
-      totemDeviceAuthenticator: appPool
-        ? new DbDeviceAuthenticator({ pool: appPool, clock, logger })
-        : undefined,
-      serviceKeys: env.serviceKeys,
+      deviceAuthenticator: appPool ? new DbDeviceAuthenticator({ pool: appPool, clock, logger }) : undefined,
+      // Defesa em profundidade: o env já recusa as variáveis fora de dev; aqui o modo nem é montado.
+      devServiceKeyAuth:
+        env.appEnv === 'dev' && env.devServiceKeyAuth
+          ? {
+              serviceKeys: env.devServiceKeyAuth.serviceKeys,
+              deviceAuthenticator: new FixedDeviceAuthenticator({
+                tenantId: env.devServiceKeyAuth.tenantId,
+                establishmentId: env.devServiceKeyAuth.establishmentId,
+                deviceId: env.devServiceKeyAuth.deviceId,
+              }),
+            }
+          : undefined,
       maxImageBytes: env.maxImageBytes,
       exposeTimings: env.exposeTimings,
       // Swagger só em dev (e só para 127.0.0.1/::1, ver plugins/api-docs.ts).
@@ -184,6 +208,7 @@ export function createContainer(
       await closablePublisher?.close();
       await pool.end();
       await appPool?.end();
+      await logPool?.end();
     },
   };
 }

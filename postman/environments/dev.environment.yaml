@@ -9,7 +9,12 @@ values:
     value: ''
     enabled: true
     type: secret
-    description: 'Chave de serviço (header X-Service-Key): uma das COLLECTOR_SERVICE_KEYS. Preencha só o valor atual no Postman; nunca versionar.'
+    description: 'Chave de serviço (header X-Service-Key): SÓ DEV, uma das COLLECTOR_SERVICE_KEYS (aparelho fixo). Preencha só o valor atual no Postman; nunca versionar.'
+  - key: deviceKey
+    value: ''
+    enabled: true
+    type: secret
+    description: 'Chave do aparelho (header X-Device-Key), gerada no painel do RH em Aparelhos. Em dev só vale sem COLLECTOR_SERVICE_KEYS e no /coletor/totem/*. Preencha só o valor atual no Postman; nunca versionar.'
   - key: maxResponseMs
     value: '2000'
     enabled: true

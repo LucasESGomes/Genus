@@ -11,6 +11,8 @@ import {
   type Clock,
   type DeviceContext,
   type EngineClient,
+  EngineIntegrityError,
+  type RecognizeResult,
   type FallbackReason,
   type Logger,
   type PunchResultDto,
@@ -20,6 +22,7 @@ import {
 } from '@genus/shared';
 import { punchJobId } from '@genus/queue';
 import type { FraudFrameStore } from './fraud-frame-store';
+import { buildRecognitionRecord, outcomeOfFallback, type RecognitionLog, type RecognitionOrigin, type RecognitionOutcome } from './recognition-log';
 import type { PunchRepository } from './repository';
 import { resolveMarkedAt } from './rules/clock-divergence';
 
@@ -32,6 +35,8 @@ export interface PunchInput {
   validateMs: number;
   /** Cronômetro iniciado quando a requisição chegou (para o `total`). */
   totalTimer: () => number;
+  /** Rota por onde a batida chegou. */
+  origin: RecognitionOrigin;
 }
 
 export interface PunchOutput {
@@ -49,6 +54,8 @@ export interface PunchServiceDeps {
   queuePublisher: QueuePublisher;
   /** Guarda a imagem de `liveness_failed`. Falha nunca muda a resposta. */
   fraudFrames: FraudFrameStore;
+  /** Grava TODO reconhecimento (resultado, notas, tempos). `record` nunca lança. */
+  recognitionLog: RecognitionLog;
 }
 
 const clamp01 = (value: number | null): number | null =>
@@ -75,11 +82,36 @@ export class PunchService {
     let candidateCount = 0;
     // Determinístico: o mesmo que o publicador e o resgate usam.
     const jobId = punchJobId(ctx.deviceId, input.deviceSequence);
+    const performedAt = clock.now();
+    // O que o log de reconhecimento vai juntando ao longo da batida.
+    let recognized: RecognizeResult | null = null;
+    let outcome: RecognitionOutcome | null = null;
+    let employeeId: number | null = null;
+    let isPunchRecorded = false;
 
-    const finish = (
+    const logRecognition = (errorName: string | null) =>
+      this.deps.recognitionLog.record(
+        buildRecognitionRecord({
+          ctx,
+          publicId,
+          deviceSequence: input.deviceSequence,
+          origin: input.origin,
+          performedAt,
+          outcome: outcome ?? 'erro',
+          employeeId,
+          isPunchRecorded,
+          candidateCount,
+          imageSizeBytes: input.image.byteLength,
+          timings,
+          recognized,
+          errorName,
+        }),
+      );
+
+    const finish = async (
       result: PunchResultDto,
       extra: { receiptId: string | null; replayed: boolean },
-    ): PunchOutput => {
+    ): Promise<PunchOutput> => {
       timings.total = roundMs(input.totalTimer());
       logger.info(
         {
@@ -94,13 +126,15 @@ export class PunchService {
         },
         'punch_recognition',
       );
+      // `outcome` nulo = reenvio respondido pelo recibo, sem reconhecimento: nada a registrar.
+      if (outcome !== null) await logRecognition(null);
       return { result, timings };
     };
 
     try {
       // Idempotência: o aparelho reenvia até receber o recibo.
       const existing = await repository.findByDeviceSequence(ctx.tenantId, ctx.deviceId, input.deviceSequence);
-      if (existing) return finish(this.receiptResult(existing, jobId), { receiptId: existing.publicId, replayed: true });
+      if (existing) return await finish(this.receiptResult(existing, jobId), { receiptId: existing.publicId, replayed: true });
 
       const candidatesTimer = startTimer();
       const set = await candidates.getCandidates(ctx);
@@ -109,19 +143,27 @@ export class PunchService {
 
       // Ninguém com rosto cadastrado neste estabelecimento: não há o que comparar. Não bloqueia (Portaria 671).
       if (candidateCount === 0) {
-        return finish(this.fallbackResult('not_recognized'), { receiptId: null, replayed: false });
+        outcome = 'sem_candidatos';
+        return await finish(this.fallbackResult('not_recognized'), { receiptId: null, replayed: false });
       }
 
-      const recognized = await engine.recognize({
-        tenantId: String(ctx.tenantId),
-        image: input.image,
-        imageMime: input.imageMime,
-        candidates: set.candidates,
-        tenantDek: set.tenantDek,
-        traceId: publicId,
-        recognitionThreshold: ctx.recognitionThreshold ?? null,
-        livenessThreshold: ctx.livenessThreshold ?? null,
-      });
+      const engineTimer = startTimer();
+      try {
+        recognized = await engine.recognize({
+          tenantId: String(ctx.tenantId),
+          image: input.image,
+          imageMime: input.imageMime,
+          candidates: set.candidates,
+          tenantDek: set.tenantDek,
+          traceId: publicId,
+          recognitionThreshold: ctx.recognitionThreshold ?? null,
+          livenessThreshold: ctx.livenessThreshold ?? null,
+        });
+      } catch (err) {
+        timings.engineRoundTrip = roundMs(engineTimer());
+        if (err instanceof EngineIntegrityError) outcome = 'erro_integridade';
+        throw err;
+      }
       timings.engineRoundTrip = recognized.timing.roundTripMs;
       timings.engineProcessing = recognized.timing.processingMs;
       timings.engineStages = recognized.timing.stages;
@@ -130,11 +172,15 @@ export class PunchService {
         if (recognized.reason === 'liveness_failed') {
           await this.storeFraudFrame(ctx, input, publicId, recognized.livenessScore ?? null);
         }
-        return finish(this.fallbackResult(recognized.reason), { receiptId: null, replayed: false });
+        outcome = outcomeOfFallback(recognized.reason);
+        return await finish(this.fallbackResult(recognized.reason), { receiptId: null, replayed: false });
       }
 
-      const person = set.candidates.find((c) => c.employeeId === recognized.employeeId);
+      const identified = recognized;
+      const person = set.candidates.find((c) => c.employeeId === identified.employeeId);
       if (!person) throw new Error('Pessoa identificada fora da lista de candidatos');
+      outcome = 'identificado';
+      employeeId = person.employeeId;
 
       const { markedAt, isClockDivergent } = resolveMarkedAt(input.capturedAt, clock.now());
       const warnings: PunchWarning[] = [];
@@ -166,8 +212,8 @@ export class PunchService {
         markedAt,
         receivedAt: clock.now(),
         isClockDivergent,
-        recognitionScore: clamp01(recognized.recognitionScore),
-        livenessScore: clamp01(recognized.livenessScore),
+        recognitionScore: clamp01(identified.recognitionScore),
+        livenessScore: clamp01(identified.livenessScore),
       });
       if (!inserted) {
         // Corrida: outra requisição gravou a mesma (aparelho, sequência) entre o SELECT e o INSERT.
@@ -177,13 +223,14 @@ export class PunchService {
         // Quem perdeu a corrida também tenta publicar: o vencedor pode ter caído antes de publicar.
         // O jobId é determinístico, então publicar duas vezes é no-op.
         await this.publishPunch(ctx, input.deviceSequence, winner.id, publicId);
-        return finish(this.receiptResult(winner, jobId, firstName(person.displayName)), { receiptId: winner.publicId, replayed: true });
+        return await finish(this.receiptResult(winner, jobId, firstName(person.displayName)), { receiptId: winner.publicId, replayed: true });
       }
       timings.dbInsert = roundMs(dbTimer());
+      isPunchRecorded = true;
       // Só agora, com o INSERT já confirmado (commit automático do statement) e fora de transação.
       await this.publishPunch(ctx, input.deviceSequence, inserted.id, publicId);
 
-      return finish(
+      return await finish(
         {
           receiptId: inserted.publicId,
           jobId,
@@ -209,6 +256,7 @@ export class PunchService {
         },
         'punch_recognition',
       );
+      await logRecognition(err instanceof Error ? err.name : 'unknown');
       throw err;
     }
   }

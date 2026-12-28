@@ -8,8 +8,8 @@
 
 | Passo | Decisão |
 |---|---|
-| Autenticação | Header `X-Service-Key`, comparação em tempo constante contra `COLLECTOR_SERVICE_KEYS` (lista, para rotação). Falha: 401 `UNAUTHORIZED`, mesma mensagem para ausente e inválida |
-| Contexto do aparelho | `DeviceAuthenticator` devolve `{ tenantId, establishmentId, deviceId }` fixos de configuração de dev. **Provisório:** será trocado por certificado mTLS / token do aparelho validado contra o banco `app` |
+| Autenticação | **Substituída em 15/12/2026** (`docs/prontidao-lancamento.md` §5.4): fora de dev, `/coletor/*` autentica só pela chave do aparelho (`X-Device-Key`, `rh.aparelhos.chave_hash`), e a api recusa subir com `COLLECTOR_SERVICE_KEYS` ou `DEV_*`. O texto abaixo vale só para o modo de dev. Header `X-Service-Key`, comparação em tempo constante contra `COLLECTOR_SERVICE_KEYS` (lista, para rotação). Falha: 401 `UNAUTHORIZED`, mesma mensagem para ausente e inválida |
+| Contexto do aparelho | `DeviceAuthenticator` devolve `{ tenantId, establishmentId, deviceId }` fixos de configuração de dev. Só no modo de dev; fora dele vem da chave do aparelho (`DbDeviceAuthenticator`) |
 | Validação | `image` JPEG/PNG, até `MAX_IMAGE_BYTES` (1 MB), mime declarado **e** magic bytes; `deviceSequence` inteiro > 0; `capturedAt` ISO 8601 com fuso. Erro: 400 (`VALIDATION_ERROR`, `INVALID_IMAGE`) ou 413 (`IMAGE_TOO_LARGE`) |
 | Idempotência | Antes de reconhecer: `(aparelho_id, sequencia_aparelho)` já existe → 200 com o **mesmo** `receiptId` e `markedAt`. Na corrida, `INSERT ... ON CONFLICT DO NOTHING RETURNING` + `SELECT` |
 | Candidatos | Sempre do servidor (`CandidateProvider`), **nunca** do corpo. Atual: `FakeCandidateProvider` (20 pessoas fictícias, ou a galeria real de `dev-data/gallery.json`) |

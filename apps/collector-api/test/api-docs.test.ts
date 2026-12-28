@@ -11,7 +11,10 @@ afterEach(async () => {
 });
 
 async function start(appEnv: 'dev' | 'homolog'): Promise<TestApp> {
-  t = await createTestApp({ collectorUrl: NO_DB, engineUrl: await closedPortUrl(), env: { APP_ENV: appEnv } });
+  // Fora de dev não existe o modo da chave de serviço (o env recusa as variáveis dele).
+  const noDevAuth = { COLLECTOR_SERVICE_KEYS: '', DEV_TENANT_ID: '', DEV_ESTABLISHMENT_ID: '', DEV_DEVICE_ID: '' };
+  const env = { APP_ENV: appEnv, APP_READONLY_DATABASE_URL: NO_DB, ...(appEnv === 'dev' ? {} : noDevAuth) };
+  t = await createTestApp({ collectorUrl: NO_DB, engineUrl: await closedPortUrl(), env });
   return t;
 }
 

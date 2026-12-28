@@ -5,11 +5,11 @@ values:
     enabled: true
     type: default
     description: 'Placeholder: ajuste para a URL real da homologação.'
-  - key: serviceKey
+  - key: deviceKey
     value: ''
     enabled: true
     type: secret
-    description: 'Chave de serviço (header X-Service-Key): uma das COLLECTOR_SERVICE_KEYS. Preencha só o valor atual no Postman; nunca versionar.'
+    description: 'Chave do aparelho (header X-Device-Key), gerada no painel do RH em Aparelhos. É a única credencial do coletor fora de dev. Preencha só o valor atual no Postman; nunca versionar.'
   - key: maxResponseMs
     value: '1500'
     enabled: true

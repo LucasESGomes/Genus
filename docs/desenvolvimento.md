@@ -76,7 +76,7 @@ Copie `.env.example` → `.env` (raiz) e `apps/collector-api/.env.dev.example` �
 
 - `MASTER_KEY`: 64 hex (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`), **igual** nos dois arquivos.
 - `ENGINE_API_KEY`: igual nos dois arquivos.
-- `COLLECTOR_SERVICE_KEYS`: uma ou mais chaves (≥ 32 caracteres), separadas por vírgula.
+- `COLLECTOR_SERVICE_KEYS`: **só dev.** Uma ou mais chaves, separadas por vírgula. Com ela, `/coletor/*` aceita `X-Service-Key` e grava toda batida no aparelho fixo de `DEV_TENANT_ID`/`DEV_ESTABLISHMENT_ID`/`DEV_DEVICE_ID`. Sem ela, `/coletor/*` exige a chave do aparelho (`X-Device-Key`), como em homolog e prod.
 - Senhas dos papéis: `ARP_OWNER_PASSWORD`, `ARP_COLLECTOR_PASSWORD`, `ARP_CORE_PASSWORD`, `ARP_READER_PASSWORD` (banco `arp`), `RH_OWNER_PASSWORD` e `RH_API_PASSWORD` (banco `app`). Entram nas URLs do `.env.dev`, com a porta `POSTGRES_PORT`. Use só `[0-9a-f]`.
 
 ## 3. Subir pelo Docker: tudo ou uma parte
@@ -187,6 +187,44 @@ Configuração de cada serviço no Easypanel (feita uma vez):
 1. No GitHub, crie um token clássico só com `read:packages` (as imagens são privadas).
 2. Em cada serviço (api, collector-api, face-engine, jobs, portal, rep-core): **Fonte → Imagem Docker**, imagem `ghcr.io/tavinv/genus-<serviço>:latest`, usuário do GitHub e o token como senha.
 3. O comando de cada serviço continua o mesmo (a imagem mantém o `WORKDIR` da pasta do serviço).
+4. Montagem das fotos de tentativa reprovada, em `collector-api` e `api` (abaixo).
+
+#### Fotos de tentativa reprovada (bind mount)
+
+O `collector-api` grava as fotos cifradas e a `api` as lê para a tela **Tentativas reprovadas** ([SPEC](SPEC-tentativas-reprovadas.md)). Os dois precisam da **mesma pasta do host**. "Montagem de Volume" não serve: o Easypanel cria um volume por serviço. Sem a montagem, a tela fica vazia sem erro no log da `api`, e o coletor perde as fotos a cada deploy.
+
+1. No console da VPS (**Configurações → Geral → Servidor → Console**), crie a pasta **antes** da montagem, com dono 1000 (o usuário `node` das duas imagens):
+
+   ```sh
+   sudo mkdir -p /srv/genus/coletor-dados
+   sudo chown 1000:1000 /srv/genus/coletor-dados
+   sudo chmod 700 /srv/genus/coletor-dados
+   ```
+
+2. **Só se o coletor já gravou fotos sem montagem** (`ls -R data/fraudes` no console dele lista arquivos): copie-as antes de implantar, porque o deploy troca o contêiner.
+
+   ```sh
+   C=$(docker ps -q --filter name=genus_collector)
+   sudo docker cp "$C":/repo/apps/collector-api/data/. /srv/genus/coletor-dados/
+   sudo chown -R 1000:1000 /srv/genus/coletor-dados
+   ```
+
+3. Em cada um dos dois serviços, **Armazenamento → Adicionar Bind Mount**:
+
+   | Serviço | Caminho do Host | Caminho de Montagem |
+   |---|---|---|
+   | `collector-api` | `/srv/genus/coletor-dados` | `/repo/apps/collector-api/data` |
+   | `api` | `/srv/genus/coletor-dados` | `/repo/apps/collector-api/data` |
+
+4. Clique em **Implantar** nos dois.
+5. Confira no console da `api`: `ls -R ../collector-api/data/fraudes`. Em até um minuto as linhas entram em `rh.tentativas_reprovadas` e o log mostra `rejected_attempts_indexed`. `rejected_attempt_ignored` traz o motivo no campo `reason`.
+
+Cuidados:
+
+- O formulário de bind mount do Easypanel não oferece somente leitura: a `api` fica com escrita na pasta, embora o código só leia.
+- Não defina `FRAUD_FRAMES_DIR` na `api` nem no coletor: o padrão dos dois já aponta para essa pasta.
+- A pasta guarda biometria cifrada. O coletor apaga as fotos depois de `FRAUD_RETENTION_DAYS` (30), mas um backup de disco da VPS pode guardá-las por mais tempo.
+- A `api` precisa da `MASTER_KEY` (a mesma do coletor) para abrir as fotos.
 
 ## 7. Postman
 
@@ -221,11 +259,10 @@ pnpm bench:punch -- --n 50 --concurrency 4 --image dev-data/probes/<pessoa>/<fot
 - `APP_ENV` deve bater com o nome do arquivo. A api valida as variáveis no start e para com uma mensagem clara se alguma estiver errada.
 - Os scripts `dev` e `dev:enroll-fake` leem `.env.dev`. O script `start` não lê arquivo. Para outro ambiente, exporte as variáveis ou passe o arquivo ao `tsx` (por exemplo, `--env-file=.env.homolog`).
 
-**Travas de produção.** Em `APP_ENV=prod`, a api **recusa subir** se houver:
+**Travas de produção.** Em `APP_ENV=homolog` ou `prod`, a api **recusa subir** se houver `COLLECTOR_SERVICE_KEYS`, `DEV_TENANT_ID`, `DEV_ESTABLISHMENT_ID` ou `DEV_DEVICE_ID`: fora de dev o coletor autentica só pela chave do aparelho (`X-Device-Key`). Em `APP_ENV=prod`, recusa também:
 
 - `FAKE_CANDIDATES_ENABLED=true`;
-- `EXPOSE_TIMINGS=true`;
-- uma chave em `COLLECTOR_SERVICE_KEYS` com menos de 32 caracteres.
+- `EXPOSE_TIMINGS=true`.
 
 Nesta entrega não há provedor real de candidatos. Com `FAKE_CANDIDATES_ENABLED=false`, como no `.env.prod.example`, a api **não sobe em prod**. Isso é esperado até o provedor real existir.
 

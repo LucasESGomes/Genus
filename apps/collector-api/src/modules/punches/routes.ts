@@ -20,11 +20,13 @@ export interface PunchRoutesOptions {
   statusService: PunchStatusService;
   exposeTimings: boolean;
   /**
-   * `service` (padrão): `/coletor/*`, chave de serviço, todas as rotas.
-   * `totem`: `/coletor/totem/*`, chave do aparelho; só enviar a batida e acompanhar o job
-   * (a listagem por colaborador não existe aqui e o job é só do próprio aparelho).
+   * `device`: `/coletor/*` fora de dev, chave do aparelho (`X-Device-Key`), origem `coletor`.
+   * `totem`: `/coletor/totem/*`, chave do aparelho, origem `totem`.
+   * Nos dois, só enviar a batida e acompanhar o job do PRÓPRIO aparelho: uma chave de aparelho
+   * vazada não lista as batidas dos colaboradores (isso é do portal, com sessão e papel).
+   * `service`: SÓ DEV, chave de serviço com aparelho fixo; inclui a listagem por colaborador.
    */
-  mode?: 'service' | 'totem';
+  mode: 'service' | 'device' | 'totem';
 }
 
 /** `validate;dur=1.2, candidates;dur=0.3, ...`; omite etapas que não ocorreram. */
@@ -45,7 +47,8 @@ export function formatServerTiming(t: Partial<PunchTimings> & { validate: number
 
 export const punchRoutes: FastifyPluginAsync<PunchRoutesOptions> = async (scope, opts) => {
   const isTotem = opts.mode === 'totem';
-  const security = isTotem ? [{ deviceKey: [] }] : [{ serviceKey: [] }];
+  const usesDeviceKey = opts.mode !== 'service';
+  const security = usesDeviceKey ? [{ deviceKey: [] }] : [{ serviceKey: [] }];
   scope.withTypeProvider<ZodTypeProvider>().post(
     '/batidas',
     {
@@ -53,7 +56,7 @@ export const punchRoutes: FastifyPluginAsync<PunchRoutesOptions> = async (scope,
         tags: ['Batidas'],
         summary: 'Registrar batida por reconhecimento facial',
         description: [
-          'Fluxo: ' + (isTotem ? 'chave do aparelho (X-Device-Key)' : 'chave de serviço') + ' → validação → idempotência por (aparelho, `deviceSequence`) → candidatos do servidor → engine → INSERT em `arp.entradas` (`pendente`).',
+          'Fluxo: ' + (usesDeviceKey ? 'chave do aparelho (X-Device-Key)' : 'chave de serviço (só dev)') + ' → validação → idempotência por (aparelho, `deviceSequence`) → candidatos do servidor → engine → INSERT em `arp.entradas` (`pendente`).',
           '',
           '- `registered`: rosto identificado; `receiptId` é o recibo (o mesmo em todo reenvio da mesma sequência).',
           '- `fallback_required` (**HTTP 200**, nada gravado): o aparelho segue pelo PIN. `reason` diz por quê.',
@@ -89,6 +92,7 @@ export const punchRoutes: FastifyPluginAsync<PunchRoutesOptions> = async (scope,
           capturedAt: new Date(parsed.fields.capturedAt),
           validateMs,
           totalTimer: total,
+          origin: isTotem ? 'totem' : 'coletor',
         });
       } catch (err) {
         reply.header('Server-Timing', formatServerTiming({ validate: roundMs(validateMs), total: roundMs(total()) }));
@@ -124,13 +128,13 @@ export const punchRoutes: FastifyPluginAsync<PunchRoutesOptions> = async (scope,
     async (req) => {
       const ctx = req.deviceContext;
       if (!ctx) throw new HttpError(401, 'UNAUTHORIZED', 'Não autorizado');
-      const status = await opts.statusService.getByJobId(ctx, req.params.jobId, { onlyOwnDevice: isTotem });
+      const status = await opts.statusService.getByJobId(ctx, req.params.jobId, { onlyOwnDevice: usesDeviceKey });
       if (!status) throw new HttpError(404, 'NOT_FOUND', 'Batida não encontrada');
       return { data: status };
     },
   );
 
-  if (isTotem) return;
+  if (usesDeviceKey) return;
 
   scope.withTypeProvider<ZodTypeProvider>().get(
     '/batidas',

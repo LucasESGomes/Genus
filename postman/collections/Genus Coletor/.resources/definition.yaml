@@ -4,7 +4,7 @@ description: |-
   Coleção da api do coletor (`POST /coletor/batidas`, `GET /coletor/batidas/jobs/:jobId`, `GET /coletor/batidas?employeeId=`, `GET /health`, `GET /health/ready`).
 
   **Como usar**
-  1. Escolha o environment (dev, homolog ou prod) e preencha `serviceKey` (secret; nunca commitar). Para trocar de ambiente basta trocar o environment.
+  1. Escolha o environment (dev, homolog ou prod) e preencha a credencial (secret; nunca commitar). Em **homolog e prod** é `deviceKey`, a chave do aparelho (`X-Device-Key`) gerada no painel do RH: não existe chave de serviço fora de dev. Em **dev** é `serviceKey` (`X-Service-Key`, aparelho fixo de `DEV_*`). Para trocar de ambiente basta trocar o environment.
   2. `deviceSequence` e `capturedAt` são gerados automaticamente a cada request (pre-request da coleção).
   3. As imagens sintéticas ficam em `postman/fixtures/` e os caminhos dos arquivos são relativos à RAIZ do repositório: no Postman, Settings > General > Working directory = a pasta do repositório. `too-large.jpg` (> 1 MB) não é versionada: gere com `node postman/fixtures/generate.mjs`.
   4. Linha de comando (Postman CLI): `pnpm postman:test` (sobe stub da engine e a api local) ou `pnpm postman:test -- --real-engine`.
@@ -31,6 +31,12 @@ scripts:
       pm.collectionVariables.set('deviceSequence', String(Date.now() * 1000 + (counter % 1000)));
       pm.collectionVariables.set('capturedAt', new Date().toISOString());
       pm.collectionVariables.set('capturedAtPast', new Date(Date.now() - 5 * 60 * 1000).toISOString());
+      // Chave do aparelho (homolog e prod). A api só olha o header do modo em que está: em dev com
+      // COLLECTOR_SERVICE_KEYS vale o X-Service-Key (auth da coleção); fora de dev, só o X-Device-Key.
+      const deviceKey = pm.environment.get('deviceKey');
+      if (deviceKey && !pm.request.headers.has('X-Device-Key')) {
+        pm.request.headers.upsert({ key: 'X-Device-Key', value: deviceKey });
+      }
     language: text/javascript
   - type: http:afterResponse
     code: |-
