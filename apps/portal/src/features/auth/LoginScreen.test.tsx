@@ -36,7 +36,16 @@ describe('Login', () => {
     const { fns } = setup({}, '/login', 'contador');
     await fillPassword('contador@exemplo.test');
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/rh/fechamento'));
-    expect(fns.signIn).toHaveBeenCalledWith('contador@exemplo.test', 'segredo-123');
+    expect(fns.signIn).toHaveBeenCalledWith('contador@exemplo.test', 'segredo-123', true);
+  });
+
+  it('"Manter conectado" desmarcado pede sessão que acaba ao fechar o navegador', async () => {
+    const { fns } = setup();
+    const remember = screen.getByRole('checkbox', { name: 'Manter conectado' });
+    expect(remember).toBeChecked();
+    await userEvent.click(remember);
+    await fillPassword();
+    await waitFor(() => expect(fns.signIn).toHaveBeenCalledWith('rh@exemplo.test', 'segredo-123', false));
   });
 
   it('honra `next` só quando é um caminho seguro do portal', async () => {

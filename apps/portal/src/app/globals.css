@@ -99,3 +99,13 @@ body {
   outline: 2px solid var(--color-brand);
   outline-offset: 2px;
 }
+
+/* Scanner da tela de entrada: a linha desce e sobe dentro da moldura do rosto. */
+@keyframes genus-scan {
+  0%, 100% { top: 0%; }
+  50% { top: 100%; }
+}
+@keyframes genus-scan-pulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}

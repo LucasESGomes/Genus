@@ -9,8 +9,9 @@ export interface SignInResult {
 
 export const authApi = (c: ApiClient) => ({
   me: async (signal?: AbortSignal) => (await c.get<Envelope<Me>>('/auth/whoami', signal)).data,
-  signIn: async (email: string, password: string): Promise<SignInResult> => {
-    const r = await c.post<{ twoFactorRedirect?: boolean } | null>('/auth/sign-in/email', { email, password });
+  /** `rememberMe` false (Better Auth): o cookie da sessão some ao fechar o navegador. */
+  signIn: async (email: string, password: string, rememberMe = true): Promise<SignInResult> => {
+    const r = await c.post<{ twoFactorRedirect?: boolean } | null>('/auth/sign-in/email', { email, password, rememberMe });
     return { twoFactorRequired: Boolean(r?.twoFactorRedirect) };
   },
   verifyTotp: async (code: string): Promise<void> => {

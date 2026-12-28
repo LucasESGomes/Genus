@@ -1,6 +1,7 @@
 'use client';
 /**
- * Entrada no portal. [SEM DESIGN]: montada com os tokens (painel da marca + cartão do formulário).
+ * Entrada no portal, conforme o design do Claude Design (Login@2x): painel da foto com scanner à
+ * esquerda, formulário com campos sublinhados à direita.
  * Etapas: e-mail e senha → código TOTP (só se a conta tem 2FA). A senha fica só no campo do formulário
  * (cada etapa tem o próprio formulário, que se desfaz ao trocar): nunca em URL, storage, log ou estado da tela.
  */
@@ -10,7 +11,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { BrandMark } from '@/components/shell/BrandMark';
 import { Button } from '@/components/ui/Button';
-import { PasswordInput, TextInput } from '@/components/ui/Fields';
+import { CheckboxField, PasswordInput, TextInput } from '@/components/ui/Fields';
 import { PendingBackTooltip } from '@/components/ui/PendingBackTooltip';
 import { useZodForm } from '@/components/ui/useZodForm';
 import { useMocks } from '@/lib/api/mocks/runtime';
@@ -20,22 +21,29 @@ import { MFA_SETUP_PATH, safeNext, SESSION_KEY } from '@/lib/auth/gate';
 import { homeFor } from '@/lib/auth/permissions';
 import { COPY, DEMO_EMAILS } from './copy';
 import { describeLoginError, type LoginStep } from './errors';
+import { FaceScanPanel } from './FaceScanPanel';
 import { passwordSchema, totpSchema, type PasswordValues, type TotpValues } from './schemas';
 
-function PasswordStep({ busy, onSubmit }: { busy: boolean; onSubmit: (v: PasswordValues) => Promise<void> }) {
+/** Campo sublinhado do design: sem caixa, só a linha de baixo; no foco ela engrossa na cor da marca. */
+const UNDERLINE = 'h-12 rounded-none border-0 border-b border-line-strong bg-transparent pl-0 text-base shadow-none md:text-base focus-visible:border-brand focus-visible:shadow-[0_1px_0_0_var(--color-brand)] focus-visible:ring-0 focus-visible:outline-none!';
+const SUBMIT = 'h-12 w-full rounded-md text-base';
+
+function PasswordStep({ busy, onSubmit }: { busy: boolean; onSubmit: (v: PasswordValues, remember: boolean) => Promise<void> }) {
   const form = useZodForm(passwordSchema, { email: '', password: '' });
   const { register, handleSubmit, formState: { errors, isSubmitting }, setFocus } = form;
+  const [remember, setRemember] = useState(true);
   useEffect(() => setFocus('email'), [setFocus]);
   return (
-    <form noValidate onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
-      <TextInput label={COPY.email} type="email" autoComplete="username" inputMode="email" error={errors.email?.message} {...register('email')} />
-      <PasswordInput label={COPY.password} autoComplete="current-password" error={errors.password?.message} {...register('password')} />
-      <div>
+    <form noValidate onSubmit={handleSubmit((v) => onSubmit(v, remember))} className="flex flex-col gap-6">
+      <TextInput label={COPY.email} type="email" autoComplete="username" inputMode="email" placeholder={COPY.emailPlaceholder} className={`${UNDERLINE} pr-0`} error={errors.email?.message} {...register('email')} />
+      <PasswordInput label={COPY.password} autoComplete="current-password" className={UNDERLINE} error={errors.password?.message} {...register('password')} />
+      <div className="flex items-center justify-between gap-4">
+        <CheckboxField label={COPY.remember} checked={remember} onCheckedChange={setRemember} />
         <PendingBackTooltip>
-          <Button variant="ghost" size="sm" disabled className="-ml-3">{COPY.forgot}</Button>
+          <Button variant="ghost" size="sm" disabled className="h-auto px-0 text-sm text-ink underline underline-offset-4 hover:bg-transparent">{COPY.forgot}</Button>
         </PendingBackTooltip>
       </div>
-      <Button type="submit" loading={isSubmitting || busy} className="h-11 w-full">{COPY.submit}</Button>
+      <Button type="submit" loading={isSubmitting || busy} className={`mt-2 ${SUBMIT}`}>{COPY.submit}</Button>
     </form>
   );
 }
@@ -45,10 +53,12 @@ function TotpStep({ busy, onSubmit, onBack }: { busy: boolean; onSubmit: (v: Tot
   const { register, handleSubmit, formState: { errors, isSubmitting }, setFocus } = form;
   useEffect(() => setFocus('code'), [setFocus]);
   return (
-    <form noValidate onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
-      <TextInput label={COPY.code} inputMode="numeric" autoComplete="one-time-code" maxLength={6} className="tracking-[0.3em] tabular-nums" error={errors.code?.message} {...register('code')} />
-      <Button type="submit" loading={isSubmitting || busy} className="h-11 w-full">{COPY.verify}</Button>
-      <Button variant="ghost" onClick={onBack} disabled={isSubmitting || busy} className="h-11 w-full">{COPY.back}</Button>
+    <form noValidate onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-6">
+      <TextInput label={COPY.code} inputMode="numeric" autoComplete="one-time-code" maxLength={6} className={`${UNDERLINE} pr-0 text-lg tracking-[0.4em] tabular-nums md:text-lg`} error={errors.code?.message} {...register('code')} />
+      <div className="flex flex-col gap-2">
+        <Button type="submit" loading={isSubmitting || busy} className={SUBMIT}>{COPY.verify}</Button>
+        <Button variant="ghost" onClick={onBack} disabled={isSubmitting || busy} className={SUBMIT}>{COPY.back}</Button>
+      </div>
     </form>
   );
 }
@@ -94,10 +104,10 @@ export function LoginScreen() {
     }
   }
 
-  async function submitPassword(v: PasswordValues) {
+  async function submitPassword(v: PasswordValues, remember: boolean) {
     setError(null);
     try {
-      const r = await api.auth.signIn(v.email, v.password);
+      const r = await api.auth.signIn(v.email, v.password, remember);
       if (r.twoFactorRequired) {
         setStep('totp');
         return;
@@ -125,28 +135,18 @@ export function LoginScreen() {
   const totp = step === 'totp';
 
   return (
-    <div className="grid min-h-screen bg-white text-ink lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-      <div className="hidden flex-col justify-between bg-brand p-12 text-white lg:flex">
-        <div className="flex items-center gap-2.5">
-          <BrandMark className="bg-white/10 ring-1 ring-white/30" />
-          <span className="text-xl font-bold tracking-[-0.03em]">Genus</span>
-        </div>
-        <div className="flex max-w-[420px] flex-col gap-4">
-          <p className="m-0 text-[32px] leading-10 font-bold tracking-[-0.02em] text-balance">{COPY.brandTitle}</p>
-          <p className="m-0 text-white/80 text-pretty">{COPY.brandText}</p>
-        </div>
-        <p className="m-0 text-xs text-white/70">{COPY.brandFooter}</p>
-      </div>
+    <div className="grid min-h-screen bg-white text-ink lg:grid-cols-[minmax(0,11fr)_minmax(0,10fr)]">
+      <FaceScanPanel />
 
-      <main className="flex items-center justify-center px-4 py-10 sm:px-8">
-        <div className="flex w-full max-w-[400px] flex-col gap-6">
+      <main className="flex items-center justify-center px-5 py-12 sm:px-10">
+        <div className="flex w-full max-w-[420px] flex-col gap-8">
           <div className="flex items-center gap-2.5 lg:hidden">
             <BrandMark />
             <span className="text-xl font-bold tracking-[-0.03em]">Genus</span>
           </div>
-          <div className="flex flex-col gap-1">
-            <h1 className="m-0 text-2xl font-bold tracking-[-0.02em]">{totp ? COPY.totpTitle : COPY.title}</h1>
-            <p className="m-0 text-muted">{totp ? COPY.totpSubtitle : COPY.subtitle}</p>
+          <div className="flex flex-col gap-2">
+            <h1 className="m-0 text-[40px] leading-[1.1] font-bold tracking-[-0.03em]">{totp ? COPY.totpTitle : COPY.title}</h1>
+            <p className="m-0 text-base text-muted">{totp ? COPY.totpSubtitle : COPY.subtitle}</p>
           </div>
 
           {rawNext !== null && !totp && (
@@ -166,6 +166,12 @@ export function LoginScreen() {
           {totp
             ? <TotpStep busy={redirecting} onSubmit={submitCode} onBack={() => { setError(null); setStep('password'); }} />
             : <PasswordStep busy={redirecting} onSubmit={submitPassword} />}
+
+          {!totp && (
+            <p className="m-0 text-center text-sm text-muted">
+              {COPY.noAccess} <span className="font-semibold text-ink">{COPY.askHr}</span>
+            </p>
+          )}
 
           {useMocks() && <DemoHint />}
         </div>
