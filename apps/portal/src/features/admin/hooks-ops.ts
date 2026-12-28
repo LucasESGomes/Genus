@@ -6,7 +6,7 @@ import type { ApiError } from '@/lib/api/errors';
 import type { EntityId } from '@/lib/api/contracts';
 import type { RhApi } from '@/lib/api/rh';
 import type {
-  AuditLog, CursorPage, ListAuditQuery, ListLoginAttemptsQuery, ListSessionsQuery, LoginAttempt, RecognitionQuery, StatsWindow,
+  AuditLog, CursorPage, ListAuditQuery, ListLoginAttemptsQuery, ListSessionsQuery, LoginAttempt, RecognitionAttemptsQuery, RecognitionPerformanceQuery, RecognitionQuery, StatsWindow,
 } from '@/lib/api/super-admin-contracts';
 import { useApiMutation, useApiQuery } from '@/lib/query/hooks';
 import { useScopeKey, useSession } from '@/lib/session';
@@ -57,3 +57,7 @@ export const useRecognitionSeries = (q: RecognitionQuery & { bucket: 'hour' | 'd
   useApiQuery('admin', { sa: 'recognitionSeries', ...q }, (api, signal) => api.superAdmin.recognition.series(q, signal), { placeholderData: keepPreviousData });
 export const useRecognitionDevices = (q: RecognitionQuery) =>
   useApiQuery('admin', { sa: 'recognitionDevices', ...q }, (api, signal) => api.superAdmin.recognition.devices(q, signal), { placeholderData: keepPreviousData });
+export const useRecognitionPerformance = (q: RecognitionPerformanceQuery) =>
+  useApiQuery('admin', { sa: 'recognitionPerformance', ...q }, (api, signal) => api.superAdmin.recognition.performance(q, signal), { placeholderData: keepPreviousData });
+export const useRecognitionAttempts = (q: RecognitionAttemptsQuery) =>
+  useApiQuery('admin', { sa: 'recognitionAttempts', ...q }, (api, signal) => api.superAdmin.recognition.attempts(q, signal), { placeholderData: keepPreviousData });

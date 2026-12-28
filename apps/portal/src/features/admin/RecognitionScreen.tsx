@@ -1,5 +1,5 @@
 'use client';
-/** Reconhecimento (/admin/reconhecimento): só agregados de arp.entradas. Nunca batida individual nem dado de colaborador (04 §1.4). */
+/** Reconhecimento (/admin/reconhecimento): velocidade por etapa, cada tentativa e os agregados das batidas (04, seção Super Admin). */
 import { Fingerprint } from '@phosphor-icons/react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { useMemo } from 'react';
@@ -8,27 +8,34 @@ import { Card } from '@/components/ui/Card';
 import { DataTable } from '@/components/ui/DataTable';
 import { QueryView } from '@/components/ui/QueryView';
 import { EmptyState, Skeleton } from '@/components/ui/States';
-import type { RecognitionDevice, RecognitionQuery, RecognitionSeriesPoint, RecognitionSummary, ScoreStats, StatsWindow } from '@/lib/api/super-admin-contracts';
+import { RECOGNITION_OUTCOMES, type RecognitionDevice, type RecognitionOutcome, type RecognitionQuery, type RecognitionSeriesPoint, type RecognitionSummary, type ScoreStats, type StatsWindow } from '@/lib/api/super-admin-contracts';
 import { formatInstant, formatNumber } from '@/lib/format';
 import { RECOGNITION_UNAVAILABLE_TEXT, SUPER_ADMIN_EMPTY, WINDOW_LABEL } from '@/lib/labels/super-admin';
 import { oneOf, useUrlState } from '@/lib/url-state';
 import { digitsOnly, FilterBar, NativeSelect, TableSkeleton, UrlTextInput } from './audit-parts';
 import { useRecognitionDevices, useRecognitionSeries, useRecognitionSummary, useTenantOptions } from './hooks-ops';
 import { BarChart, StatCard, WindowSelect } from './parts';
+import { RecognitionAttempts } from './RecognitionAttempts';
+import { formatMs, OUTCOME_LABEL } from './recognition-parts';
+import { RecognitionPerformanceSection } from './RecognitionPerformance';
 
 const WINDOWS: readonly StatsWindow[] = ['24h', '7d', '30d'];
-const KEYS = ['janela', 'conta', 'estabelecimento', 'aparelho'] as const;
+const KEYS = ['janela', 'conta', 'estabelecimento', 'aparelho', 'resultado', 'pagina'] as const;
 
 const score = (v: number | null) => (v === null ? '—' : v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 const scoreHint = (s: ScoreStats) => `Mediana (p50) ${score(s.p50)} · Pior 5% (p05) ${score(s.p05)}`;
 const BIN_LABELS = Array.from({ length: 10 }, (_, i) => `${(i / 10).toLocaleString('pt-BR', { minimumFractionDigits: 1 })}–${((i + 1) / 10).toLocaleString('pt-BR', { minimumFractionDigits: 1 })}`);
 
-const UNAVAILABLE: { label: string }[] = [
-  { label: 'Não reconhecidos' },
-  { label: 'Vivacidade reprovada' },
-  { label: 'Latência p50' },
-  { label: 'Latência p95' },
-];
+const fromLog = (data: RecognitionSummary): { label: string; value: string | null }[] => {
+  const n = (v: number | null) => (v === null ? null : formatNumber(v));
+  const ms = (v: number | null) => (v === null ? null : formatMs(v));
+  return [
+    { label: 'Não reconhecidos', value: n(data.notRecognized) },
+    { label: 'Vivacidade reprovada', value: n(data.livenessFailed) },
+    { label: 'Latência p50', value: ms(data.latencyP50Ms) },
+    { label: 'Latência p95', value: ms(data.latencyP95Ms) },
+  ];
+};
 
 function Cards({ data }: { data: RecognitionSummary }) {
   return (
@@ -42,10 +49,10 @@ function Cards({ data }: { data: RecognitionSummary }) {
         <StatCard label="Nota de reconhecimento (média)" value={score(data.recognitionScore.avg)} hint={scoreHint(data.recognitionScore)} />
         <StatCard label="Nota de vivacidade (média)" value={score(data.livenessScore.avg)} hint={scoreHint(data.livenessScore)} />
       </div>
-      <section aria-labelledby="rec-unavailable" className="flex flex-col gap-2">
-        <h2 id="rec-unavailable" className="m-0 text-base font-bold">Métricas que dependem do coletor</h2>
+      <section aria-labelledby="rec-attempt-metrics" className="flex flex-col gap-2">
+        <h2 id="rec-attempt-metrics" className="m-0 text-base font-bold">Falhas e latência</h2>
         <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(180px,1fr))]">
-          {UNAVAILABLE.map((u) => <StatCard key={u.label} label={u.label} value="—" hint={RECOGNITION_UNAVAILABLE_TEXT} />)}
+          {fromLog(data).map((m) => <StatCard key={m.label} label={m.label} value={m.value ?? '—'} hint={m.value === null ? RECOGNITION_UNAVAILABLE_TEXT : WINDOW_LABEL[data.window]} />)}
         </div>
       </section>
       <Card as="section" className="flex flex-col gap-3 p-5">
@@ -129,17 +136,25 @@ export function RecognitionScreen() {
     ...(url.aparelho ? { deviceId: url.aparelho } : {}),
   };
   const summary = useRecognitionSummary(q);
+  const outcome = RECOGNITION_OUTCOMES.find((o) => o === url.resultado) as RecognitionOutcome | undefined;
+  const page = Math.max(1, Number(url.pagina) || 1);
+  /** Mudar um filtro volta para a primeira página. */
+  const filter = (patch: Partial<Record<(typeof KEYS)[number], string | null>>) => setUrl({ ...patch, pagina: null });
   return (
     <PageHeader
       title="Reconhecimento"
-      subtitle="Só agregados: o painel não mostra batidas individuais nem dados de colaboradores (04 §1.4)."
-      controls={<WindowSelect value={window} onChange={(w) => setUrl({ janela: w === '24h' ? null : w })} />}
+      subtitle="Velocidade de cada etapa, cada tentativa de reconhecimento e os agregados das batidas. As leituras ficam na auditoria."
+      controls={<WindowSelect value={window} onChange={(w) => filter({ janela: w === '24h' ? null : w })} />}
     >
       <FilterBar label="Filtros do reconhecimento">
-        <NativeSelect label="Conta" value={url.conta ?? ''} onChange={(v) => setUrl({ conta: v })} options={(tenants.data?.data ?? []).map((t) => ({ value: t.id, label: t.name }))} allLabel="Todas as contas" />
-        <UrlTextInput label="ID do estabelecimento" value={url.estabelecimento ?? ''} onCommit={(v) => setUrl({ estabelecimento: v })} inputMode="numeric" sanitize={digitsOnly} />
-        <UrlTextInput label="ID do aparelho" value={url.aparelho ?? ''} onCommit={(v) => setUrl({ aparelho: v })} inputMode="numeric" sanitize={digitsOnly} />
+        <NativeSelect label="Conta" value={url.conta ?? ''} onChange={(v) => filter({ conta: v })} options={(tenants.data?.data ?? []).map((t) => ({ value: t.id, label: t.name }))} allLabel="Todas as contas" />
+        <UrlTextInput label="ID do estabelecimento" value={url.estabelecimento ?? ''} onCommit={(v) => filter({ estabelecimento: v })} inputMode="numeric" sanitize={digitsOnly} />
+        <UrlTextInput label="ID do aparelho" value={url.aparelho ?? ''} onCommit={(v) => filter({ aparelho: v })} inputMode="numeric" sanitize={digitsOnly} />
+        <NativeSelect label="Resultado" value={outcome ?? ''} onChange={(v) => filter({ resultado: v })} options={RECOGNITION_OUTCOMES.map((o) => ({ value: o, label: OUTCOME_LABEL[o] }))} allLabel="Todos os resultados" />
       </FilterBar>
+      <RecognitionPerformanceSection query={{ ...q, ...(outcome ? { outcome } : {}) }} />
+      <RecognitionAttempts query={{ ...q, ...(outcome ? { outcome } : {}), page }} onPageChange={(p) => setUrl({ pagina: p === 1 ? null : String(p) })} />
+      <h2 className="m-0 text-lg font-bold">Batidas registradas</h2>
       <QueryView
         query={summary}
         what="o reconhecimento"

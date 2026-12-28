@@ -1,0 +1,15 @@
+$kind: http-request
+name: 4. Desempenho
+description: "GET /portal/super-admin/recognition/performance. Velocidade média, p50, p95 e máximo por etapa, resultados e custo por quantidade de candidatos. Filtros: `window` (24h | 7d | 30d), `tenantId`, `establishmentId`, `deviceId`, `outcome`. Quem pode: super_admin. Leitura auditada como `recognition_stats`."
+url: "{{portalUrl}}/portal/super-admin/recognition/performance?window=30d"
+method: GET
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status 200', () => pm.response.to.have.status(200));
+      const d = pm.response.json().data;
+      pm.test('Campos do contrato', () => pm.expect(Object.keys(d).sort()).to.eql(['candidateRanges', 'from', 'identified', 'identifiedRate', 'identifiedTotal', 'outcomes', 'stages', 'to', 'total', 'window'].sort()));
+      pm.test('Todas as etapas, com total primeiro', () => pm.expect(d.stages).to.have.lengthOf(17) && pm.expect(d.stages[0].stage).to.eql('total'));
+      pm.test('Velocidade dos identificados', () => pm.expect(d.identifiedTotal).to.include.keys('count', 'avgMs', 'p50Ms', 'p95Ms', 'maxMs'));
+    language: text/javascript
+order: 4000

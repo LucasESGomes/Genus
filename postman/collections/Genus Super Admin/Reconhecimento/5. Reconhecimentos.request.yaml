@@ -1,0 +1,17 @@
+$kind: http-request
+name: 5. Reconhecimentos
+description: "GET /portal/super-admin/recognition/attempts. Cada reconhecimento, do mais recente para o mais antigo, com colaborador identificado, notas e duração de cada etapa. Mesmos filtros do desempenho, mais `page` e `pageSize` (até 100). Quem pode: super_admin. Leitura auditada como `facial_recognitions`."
+url: "{{portalUrl}}/portal/super-admin/recognition/attempts?window=30d&page=1&pageSize=10"
+method: GET
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status 200', () => pm.response.to.have.status(200));
+      const b = pm.response.json();
+      pm.test('Lista paginada', () => pm.expect(b.data).to.be.an('array') && pm.expect(b.meta).to.include.keys('page', 'pageSize', 'total'));
+      b.data.forEach((a) => pm.test('Tentativa com resultado, notas e etapas, sem CPF', () => {
+        pm.expect(a).to.include.keys('outcome', 'employeeName', 'scores', 'totalMs', 'stages', 'candidateCount');
+        pm.expect(a).to.not.have.property('cpf');
+      }));
+    language: text/javascript
+order: 5000

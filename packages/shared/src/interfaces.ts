@@ -113,6 +113,20 @@ export interface EngineTiming {
   stages: Record<string, number> | null;
 }
 
+/** O que a engine devolveu além do veredito. Só números: vai para o log de reconhecimento. */
+export interface EngineDetails {
+  /** HTTP da resposta de /recognize. */
+  httpStatus: number;
+  recognitionScore: number | null;
+  livenessScore: number | null;
+  livenessV1Score: number | null;
+  livenessV2Score: number | null;
+  detectionScore: number | null;
+  bestDistance: number | null;
+  saturationMean: number | null;
+  saturationStd: number | null;
+}
+
 export type RecognizeResult =
   | {
       kind: 'identified';
@@ -122,6 +136,8 @@ export type RecognizeResult =
       /** `liveness_combined_raw` da engine (0–1). */
       livenessScore: number | null;
       timing: EngineTiming;
+      /** Ausente se a engine não respondeu. */
+      details?: EngineDetails;
     }
   | {
       kind: 'fallback';
@@ -129,6 +145,7 @@ export type RecognizeResult =
       /** Só em `liveness_failed`: `liveness_combined_raw`, quando a engine manda. */
       livenessScore?: number | null;
       timing: EngineTiming;
+      details?: EngineDetails;
     };
 
 /**

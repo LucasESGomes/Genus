@@ -8,7 +8,8 @@ import type { EntityId, Envelope, ListMeta } from '../contracts';
 import { apiPath } from '../ids';
 import type {
   AuditLog, AuditLogDetail, CreatedTenant, CreateTenantInput, CursorPage, FlaggedIp, GrowthPoint, ListAuditQuery, ListLoginAttemptsQuery,
-  ListSessionsQuery, ListTenantsQuery, LoginAttempt, Paged, PortalSession, RecognitionDevice, RecognitionQuery, RecognitionSeriesPoint,
+  ListSessionsQuery, ListTenantsQuery, LoginAttempt, Paged, PortalSession, RecognitionAttempt, RecognitionAttemptsQuery, RecognitionDevice,
+  RecognitionPerformance, RecognitionPerformanceQuery, RecognitionQuery, RecognitionSeriesPoint,
   RecognitionSummary, StatsOverview, StatsWindow, SystemHealth, Tenant, TenantDetail, TenantStats,
 } from '../super-admin-contracts';
 
@@ -68,6 +69,10 @@ export const superAdminApi = (c: ApiClient) => ({
       (await c.get<Envelope<RecognitionSeriesPoint[]>>(`${BASE}/recognition/series${recognitionQs(q, { bucket: q.bucket })}`, signal)).data,
     devices: async (q: RecognitionQuery, signal?: AbortSignal) =>
       (await c.get<Envelope<RecognitionDevice[]>>(`${BASE}/recognition/devices${recognitionQs(q)}`, signal)).data,
+    performance: async (q: RecognitionPerformanceQuery, signal?: AbortSignal) =>
+      (await c.get<Envelope<RecognitionPerformance>>(`${BASE}/recognition/performance${recognitionQs(q, { outcome: q.outcome })}`, signal)).data,
+    attempts: async (q: RecognitionAttemptsQuery, signal?: AbortSignal) =>
+      c.get<Paged<RecognitionAttempt>>(`${BASE}/recognition/attempts${recognitionQs(q, { outcome: q.outcome, page: q.page, pageSize: q.pageSize })}`, signal),
   },
   stats: {
     overview: async (window: StatsWindow, signal?: AbortSignal) => (await c.get<Envelope<StatsOverview>>(`${BASE}/stats/overview${qs({ window })}`, signal)).data,
@@ -88,6 +93,6 @@ export const superAdminApi = (c: ApiClient) => ({
 });
 export type SuperAdminApi = ReturnType<typeof superAdminApi>;
 
-function recognitionQs(q: RecognitionQuery, extra: Record<string, string> = {}) {
+function recognitionQs(q: RecognitionQuery, extra: Record<string, string | number | undefined> = {}) {
   return qs({ window: q.window, tenantId: q.tenantId, establishmentId: q.establishmentId, deviceId: q.deviceId, ...extra });
 }

@@ -76,7 +76,7 @@ describe('rótulos do super admin', () => {
   });
 
   it('textos fixos não vazios', () => {
-    expect(RECOGNITION_UNAVAILABLE_TEXT).toBe('Indisponível: depende do coletor gravar as tentativas');
+    expect(RECOGNITION_UNAVAILABLE_TEXT).toBe('Sem reconhecimentos registrados no período');
     expect(TEMP_PASSWORD_WARNING.length).toBeGreaterThan(0);
   });
 });

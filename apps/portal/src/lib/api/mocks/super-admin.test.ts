@@ -73,9 +73,10 @@ describe('mock do super admin: leituras', () => {
     expect(await api.access.revokeSession('2', 'Teste')).toEqual({ revoked: 1 });
     expect(await api.access.revokeSession('2', 'Teste')).toEqual({ revoked: 0 });
   });
-  it('reconhecimento tem os quatro campos nulos e a série respeita o balde', async () => {
+  it('reconhecimento traz falhas e latência do log e a série respeita o balde', async () => {
     const s = await api.recognition.summary({ window: '7d' });
-    expect(s).toMatchObject({ notRecognized: null, livenessFailed: null, latencyP50Ms: null, latencyP95Ms: null });
+    expect(s).toMatchObject({ notRecognized: 147, livenessFailed: 63, latencyP50Ms: 112.4, latencyP95Ms: 238.9 });
+    expect((await api.recognition.attempts({ outcome: 'identificado' })).data.every((a) => a.employeeName !== null)).toBe(true);
     expect(await api.recognition.series({ window: '7d', bucket: 'day' })).toHaveLength(7);
     expect((await api.recognition.devices({ tenantId: '3' })).every((d) => d.tenantId === '3')).toBe(true);
   });

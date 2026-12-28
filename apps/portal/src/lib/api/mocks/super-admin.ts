@@ -8,7 +8,8 @@ import { isValidCnpj, onlyDigits } from '../../cnpj';
 import type { EntityId } from '../contracts';
 import type { SuperAdminApi } from '../endpoints/super-admin';
 import type {
-  AuditLog, AuditLogDetail, CursorPage, FlaggedIp, GrowthPoint, LoginAttempt, ModuleUsage, Paged, PortalSession, RecognitionDevice,
+  AuditLog, AuditLogDetail, CursorPage, FlaggedIp, GrowthPoint, LoginAttempt, ModuleUsage, Paged, PortalSession, RecognitionAttempt, RecognitionDevice,
+  RecognitionOutcome, RecognitionPerformance, RecognitionStage,
   RecognitionSeriesPoint, RecognitionSummary, StatsOverview, StatsWindow, SystemHealth, Tenant, TenantCompany, TenantDetail,
   TenantStats,
 } from '../super-admin-contracts';
@@ -223,7 +224,7 @@ const recognitionSummary = (window: StatsWindow): RecognitionSummary => {
     divergentClock: Math.round(punches * 0.004),
     recognitionScore: { avg: 1.42, p50: 1.45, p05: 1.08 }, livenessScore: { avg: 0.94, p50: 0.96, p05: 0.81 },
     livenessHistogram: [0, 0, 1, 2, 4, 9, 22, 61, 180, 721],
-    notRecognized: null, livenessFailed: null, latencyP50Ms: null, latencyP95Ms: null,
+    notRecognized: 21 * DAYS[window], livenessFailed: 9 * DAYS[window], latencyP50Ms: 112.4, latencyP95Ms: 238.9,
   };
 };
 
@@ -242,6 +243,53 @@ const recognitionDevices = (): RecognitionDevice[] => [
   { tenantId: '1', establishmentId: '2', deviceId: '2', deviceName: 'Talhão 7', punches: 1840, failed: 40, divergentClock: 44, avgRecognitionScore: 1.29, avgLivenessScore: 0.9, lastPunchAt: '2026-11-21T09:12:00.000Z' },
   { tenantId: '2', establishmentId: '4', deviceId: '4', deviceName: 'Entrada da usina', punches: 3300, failed: 12, divergentClock: 3, avgRecognitionScore: 1.47, avgLivenessScore: 0.96, lastPunchAt: '2026-11-21T12:50:00.000Z' },
   { tenantId: '3', establishmentId: '5', deviceId: '5', deviceName: null, punches: 0, failed: 0, divergentClock: 0, avgRecognitionScore: null, avgLivenessScore: null, lastPunchAt: null },
+];
+
+const STAGE_MS: [RecognitionStage, number][] = [
+  ['total', 112.4], ['validation', 1.8], ['candidates', 6.2], ['engineQueue', 0.1], ['engineRoundTrip', 96.3], ['engine', 58.7],
+  ['dek', 0.05], ['candidatesParse', 0.4], ['imageDecode', 4.1], ['detection', 31.2], ['liveness', 12.6], ['hsv', 0.9],
+  ['embedding', 0.02], ['cacheLookup', 0.1], ['decrypt', 1.3], ['comparison', 0.2], ['dbInsert', 4.4],
+];
+
+const latency = (ms: number, count: number) => ({ count, avgMs: ms, p50Ms: ms, p95Ms: Math.round(ms * 180) / 100, maxMs: ms * 4 });
+
+const recognitionPerformance = (window: StatsWindow): RecognitionPerformance => {
+  const total = 1700 * DAYS[window];
+  return {
+    window, from: new Date(Date.parse(NOW) - DAYS[window] * 86_400_000).toISOString(), to: NOW,
+    total, identified: 1650 * DAYS[window], identifiedRate: 0.9706,
+    outcomes: [
+      { outcome: 'identificado', count: 1650 * DAYS[window] },
+      { outcome: 'nao_reconhecido', count: 21 * DAYS[window] },
+      { outcome: 'vivacidade_reprovada', count: 9 * DAYS[window] },
+    ],
+    identifiedTotal: latency(108.6, 1650 * DAYS[window]),
+    stages: STAGE_MS.map(([stage, ms]) => ({ stage, ...latency(ms, total) })),
+    candidateRanges: [
+      { range: '11-50', count: 900, avgCandidates: 32, avgTotalMs: 98.2, p95TotalMs: 160.5, avgEngineMs: 52.1, cacheHits: 28_000, cacheMisses: 640, decryptSamples: 20, avgDecryptMs: 0.41, decryptMicrosPerEmbedding: 12.8, avgComparisonMs: 0.08 },
+      { range: '101-200', count: 800, avgCandidates: 164, avgTotalMs: 131.7, p95TotalMs: 251.3, avgEngineMs: 61.4, cacheHits: 130_000, cacheMisses: 1_640, decryptSamples: 10, avgDecryptMs: 1.9, decryptMicrosPerEmbedding: 11.6, avgComparisonMs: 0.22 },
+    ],
+  };
+};
+
+const attempt = (id: number, outcome: RecognitionOutcome, over: Partial<RecognitionAttempt> = {}): RecognitionAttempt => ({
+  id: String(id), traceId: `00000000-0000-4000-8000-${String(id).padStart(12, '0')}`,
+  tenantId: '1', tenantName: 'Fazenda Exemplo', establishmentId: '1', establishmentName: 'Sede', deviceId: '1', deviceName: 'Portaria principal',
+  deviceSequence: id, origin: 'totem', performedAt: new Date(Date.parse(NOW) - id * 60_000).toISOString(), outcome,
+  employeeId: outcome === 'identificado' ? '7' : null, employeeName: outcome === 'identificado' ? 'Pessoa Fictícia' : null,
+  isPunchRecorded: outcome === 'identificado', candidateCount: 164, cacheHitCount: 164, cacheMissCount: 0, imageSizeBytes: 61_440,
+  scores: {
+    recognition: outcome === 'identificado' ? 0.91 : null, liveness: 0.97, livenessV1: 0.96, livenessV2: 0.98, detection: 0.89,
+    bestDistance: outcome === 'identificado' ? 0.42 : 1.31, saturationMean: 82.4, saturationStd: 31.2, recognitionThreshold: null, livenessThreshold: 0.7,
+  },
+  totalMs: 112.4, stages: STAGE_MS.map(([stage, ms]) => ({ stage, ms })), decryptMicrosPerEmbedding: null,
+  engineStages: { detection_ms: 31.2, total_ms: 58.7 }, engineHttpStatus: 200, errorName: null, ...over,
+});
+
+const recognitionAttempts = (): RecognitionAttempt[] => [
+  attempt(1, 'identificado'),
+  attempt(2, 'vivacidade_reprovada', { totalMs: 74.1, deviceId: '2', deviceName: 'Talhão 7' }),
+  attempt(3, 'engine_indisponivel', { totalMs: 806.3, engineHttpStatus: null, engineStages: null }),
 ];
 
 const cursorPage = <T extends { id: EntityId }>(rows: T[], cursor: EntityId | undefined, limit = 25): CursorPage<T> => {
@@ -379,6 +427,17 @@ export const mockSuperAdminApi: SuperAdminApi = {
     devices: async (q) => {
       await delay();
       return clone(recognitionDevices().filter((d) => (!q.tenantId || d.tenantId === q.tenantId) && (!q.deviceId || d.deviceId === q.deviceId)));
+    },
+    performance: async (q) => {
+      await delay();
+      return recognitionPerformance(q.window ?? '24h');
+    },
+    attempts: async (q) => {
+      await delay();
+      const rows = recognitionAttempts().filter((a) => (!q.outcome || a.outcome === q.outcome) && (!q.deviceId || a.deviceId === q.deviceId));
+      const page = q.page ?? 1;
+      const pageSize = q.pageSize ?? 25;
+      return { data: rows.slice((page - 1) * pageSize, page * pageSize), meta: { page, pageSize, total: rows.length } };
     },
   },
   stats: {

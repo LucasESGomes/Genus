@@ -60,7 +60,7 @@ for (const key of required) {
   if (key === 'POSTGRES_USER') value = 'genus_admin';
   else if (key.endsWith('_PASSWORD')) value = hex(16);
   else if (['MASTER_KEY', 'BETTER_AUTH_SECRET', 'PIN_PEPPER', 'CERTIFICATE_DATA_KEY'].includes(key)) value = hex(32);
-  else if (['ENGINE_API_KEY', 'COLLECTOR_SERVICE_KEYS'].includes(key)) value = hex(24);
+  else if (key === 'ENGINE_API_KEY') value = hex(24);
   else if (key === 'PORTAL_PUBLIC_URL') {
     const url = values.url ?? fail('falta PORTAL_PUBLIC_URL: passe --url https://...');
     if (!url.startsWith('https://')) fail('PORTAL_PUBLIC_URL precisa ser https (a câmera do totem e o cookie de sessão exigem)');

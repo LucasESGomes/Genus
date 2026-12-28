@@ -1,4 +1,4 @@
 $kind: collection
 description: |-
-  Agregados de reconhecimento a partir de `arp.entradas`, sem nenhuma batida individual (04 §1.4). Campos de tentativas falhas e de latência ficam `null` até o coletor gravar as tentativas (pendência da equipe do ponto).
+  Reconhecimento facial: agregados das batidas (`arp.entradas`) e o log de cada tentativa (`rh.reconhecimentos_faciais`, docs/SPEC-log-reconhecimento.md). Só `4`/`5` usam o log; `5` é a única resposta com nome de colaborador.
 order: 4000

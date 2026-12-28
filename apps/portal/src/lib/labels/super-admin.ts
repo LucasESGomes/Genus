@@ -48,7 +48,7 @@ export const AUDIT_ACTION_LABEL: Record<AuditAction, string> = {
   reabertura: 'Reabertura',
 };
 
-export type AuditEntity = 'tenant' | 'tenant_admin' | 'session' | 'super_admin' | 'audit_log' | 'access_log' | 'recognition_stats' | 'tenant_stats';
+export type AuditEntity = 'tenant' | 'tenant_admin' | 'session' | 'super_admin' | 'audit_log' | 'access_log' | 'recognition_stats' | 'facial_recognitions' | 'tenant_stats';
 
 export const AUDIT_ENTITY_LABEL: Record<AuditEntity, string> = {
   tenant: 'Empresa',
@@ -58,6 +58,7 @@ export const AUDIT_ENTITY_LABEL: Record<AuditEntity, string> = {
   audit_log: 'Auditoria',
   access_log: 'Acessos',
   recognition_stats: 'Reconhecimento (agregado)',
+  facial_recognitions: 'Reconhecimentos (por tentativa)',
   tenant_stats: 'Estatísticas da empresa',
 };
 
@@ -185,7 +186,7 @@ export function superAdminErrorMessage(code: string | undefined): string {
   return Object.hasOwn(SUPER_ADMIN_ERRORS, code) ? SUPER_ADMIN_ERRORS[code as keyof typeof SUPER_ADMIN_ERRORS] : GENERIC_ERROR;
 }
 
-export const RECOGNITION_UNAVAILABLE_TEXT = 'Indisponível: depende do coletor gravar as tentativas';
+export const RECOGNITION_UNAVAILABLE_TEXT = 'Sem reconhecimentos registrados no período';
 
 export const TEMP_PASSWORD_WARNING =
   'Esta senha aparece só agora. Copie e entregue ao administrador da empresa por um canal seguro.';

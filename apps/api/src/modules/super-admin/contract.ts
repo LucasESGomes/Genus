@@ -3,13 +3,16 @@
  * entre o back e o front (apps/portal/src/lib/api/super-admin-contracts.ts espelha estes tipos).
  * Só o coordenador altera este arquivo.
  *
- * Regras (security-lgpd §5, 04 §1.4): nenhuma resposta leva CPF, nome de colaborador, batida individual,
- * dado de saúde, biometria, hash, coluna cifrada, token ou segredo. Todo objeto de resposta é `strictObject`:
+ * Regras (security-lgpd §5, 04 §1.4): nenhuma resposta leva CPF, dado de saúde, biometria, hash, coluna
+ * cifrada, token ou segredo. Nome de colaborador e reconhecimento individual saem SÓ em
+ * `/recognition/attempts` (decisão do dono do produto, 30/11/2026). Todo objeto de resposta é `strictObject`:
  * campo a mais quebra a serialização em vez de vazar.
  */
 import { z } from 'zod';
 import { isoInstant, listMeta, pagination, positiveId, reasonText } from '../../http/schemas';
+import { RECOGNITION_ORIGINS, RECOGNITION_OUTCOMES } from '../../db/schema/recognition';
 import { inviteDto } from '../invites/schemas';
+import { CANDIDATE_RANGES, STAGES } from './recognition-logs/repository';
 
 // ---------------------------------------------------------------- comum
 
@@ -178,7 +181,7 @@ export const userIdParams = z.object({ userId: positiveId });
 export const revokeBody = z.object({ reason: reasonText });
 export const revokeResponse = z.strictObject({ data: z.strictObject({ revoked: z.number() }) });
 
-// ---------------------------------------------------------------- recognition-logs (só agregados)
+// ---------------------------------------------------------------- recognition-logs
 
 export const recognitionQuery = windowQuery.extend({
   tenantId: positiveId.optional(),
@@ -186,9 +189,6 @@ export const recognitionQuery = windowQuery.extend({
   deviceId: positiveId.optional(),
 });
 export const recognitionSeriesQuery = recognitionQuery.extend({ bucket: z.enum(['hour', 'day']).default('hour') });
-
-/** Campos que o arp não tem (dependem do coletor gravar as tentativas): sempre `null` até lá. */
-const unavailable = z.null();
 
 export const recognitionSummaryDto = z.strictObject({
   window: z.enum(WINDOWS),
@@ -201,10 +201,11 @@ export const recognitionSummaryDto = z.strictObject({
   livenessScore: z.strictObject({ avg: z.number().nullable(), p50: z.number().nullable(), p05: z.number().nullable() }),
   /** Histograma de 10 faixas de 0 a 1. */
   livenessHistogram: z.array(z.number()).length(10),
-  notRecognized: unavailable,
-  livenessFailed: unavailable,
-  latencyP50Ms: unavailable,
-  latencyP95Ms: unavailable,
+  /** Do log de reconhecimento (`rh.reconhecimentos_faciais`). `null` = nenhum registro no período. */
+  notRecognized: z.number().nullable(),
+  livenessFailed: z.number().nullable(),
+  latencyP50Ms: z.number().nullable(),
+  latencyP95Ms: z.number().nullable(),
 });
 export const recognitionSummaryResponse = z.strictObject({ data: recognitionSummaryDto });
 
@@ -228,6 +229,92 @@ export const recognitionDevicesResponse = z.strictObject({
     }),
   ),
 });
+
+// ---------------------------------------------------------------- reconhecimentos (log por tentativa)
+
+const outcome = z.enum(RECOGNITION_OUTCOMES);
+const stage = z.enum(STAGES);
+const ms = z.number().nullable();
+
+export const recognitionPerformanceQuery = recognitionQuery.extend({ outcome: outcome.optional() });
+export const recognitionAttemptsQuery = recognitionPerformanceQuery.extend(pagination.shape);
+
+export const latencyStatDto = z.strictObject({ count: z.number(), avgMs: ms, p50Ms: ms, p95Ms: ms, maxMs: ms });
+
+export const recognitionPerformanceDto = z.strictObject({
+  window: z.enum(WINDOWS),
+  from: z.string(),
+  to: z.string(),
+  total: z.number(),
+  identified: z.number(),
+  /** Fração 0–1; `null` sem registros. */
+  identifiedRate: z.number().nullable(),
+  outcomes: z.array(z.strictObject({ outcome, count: z.number() })),
+  /** Tempo total no servidor só das tentativas identificadas: a "velocidade de reconhecimento". */
+  identifiedTotal: latencyStatDto,
+  stages: z.array(latencyStatDto.extend({ stage })),
+  candidateRanges: z.array(
+    z.strictObject({
+      range: z.enum(CANDIDATE_RANGES.map((c) => c.range)),
+      count: z.number(),
+      avgCandidates: z.number().nullable(),
+      avgTotalMs: ms,
+      p95TotalMs: ms,
+      avgEngineMs: ms,
+      cacheHits: z.number(),
+      cacheMisses: z.number(),
+      /** Tentativas em que a engine decifrou ao menos um candidato. */
+      decryptSamples: z.number(),
+      avgDecryptMs: ms,
+      decryptMicrosPerEmbedding: z.number().nullable(),
+      avgComparisonMs: ms,
+    }),
+  ),
+});
+export const recognitionPerformanceResponse = z.strictObject({ data: recognitionPerformanceDto });
+
+export const recognitionAttemptDto = z.strictObject({
+  id: z.number(),
+  traceId: z.string(),
+  tenantId: z.number(),
+  tenantName: z.string().nullable(),
+  establishmentId: z.number(),
+  establishmentName: z.string().nullable(),
+  deviceId: z.number(),
+  deviceName: z.string().nullable(),
+  deviceSequence: z.number(),
+  origin: z.enum(RECOGNITION_ORIGINS),
+  performedAt: z.string(),
+  outcome,
+  employeeId: z.number().nullable(),
+  employeeName: z.string().nullable(),
+  isPunchRecorded: z.boolean(),
+  candidateCount: z.number(),
+  cacheHitCount: z.number().nullable(),
+  cacheMissCount: z.number().nullable(),
+  imageSizeBytes: z.number(),
+  scores: z.strictObject({
+    recognition: z.number().nullable(),
+    liveness: z.number().nullable(),
+    livenessV1: z.number().nullable(),
+    livenessV2: z.number().nullable(),
+    detection: z.number().nullable(),
+    bestDistance: z.number().nullable(),
+    saturationMean: z.number().nullable(),
+    saturationStd: z.number().nullable(),
+    recognitionThreshold: z.number().nullable(),
+    livenessThreshold: z.number().nullable(),
+  }),
+  totalMs: z.number(),
+  stages: z.array(z.strictObject({ stage, ms })),
+  decryptMicrosPerEmbedding: z.number().nullable(),
+  /** `timings_ms` da engine, como veio. */
+  engineStages: z.record(z.string(), z.number()).nullable(),
+  engineHttpStatus: z.number().nullable(),
+  errorName: z.string().nullable(),
+});
+export type RecognitionAttemptDto = z.infer<typeof recognitionAttemptDto>;
+export const recognitionAttemptsResponse = z.strictObject({ data: z.array(recognitionAttemptDto), meta: listMeta });
 
 // ---------------------------------------------------------------- stats
 

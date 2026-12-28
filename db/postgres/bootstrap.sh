@@ -5,7 +5,7 @@
 # Uma instância, dois bancos lógicos (docs/architecture/02-arquitetura.md §4.5):
 #   arp  fiscal, só cresce.   Papéis: arp_owner (migrations), arp_collector, arp_core, arp_reader
 #   app  operacional (RH).    Papéis: rh_owner (migrations), rh_api (runtime da api do portal),
-#                             genus_coletor_leitura (api do coletor: SOMENTE LEITURA, ver abaixo)
+#                             genus_coletor_leitura (api do coletor: leitura; só INSERT no log de reconhecimento)
 #
 # - Cria cada papel e cada banco SOMENTE se não existir. Senha de papel existente NÃO é alterada.
 # - Dá CONNECT e USAGE no schema. NÃO dá permissão de tabela: ela vem das migrations (db/arp/migrations
@@ -58,7 +58,8 @@ GRANT CONNECT ON DATABASE arp TO arp_owner, arp_collector, arp_core, arp_reader;
 REVOKE ALL ON DATABASE app FROM PUBLIC;
 GRANT CONNECT ON DATABASE app TO rh_owner, rh_api, genus_coletor_leitura;
 
--- Papel de leitura da api do coletor: nenhuma transação dele escreve, nem por engano.
+-- Papel de leitura da api do coletor: transação somente leitura por padrão. A conexão que grava o log
+-- de reconhecimento desliga isso e continua limitada pelo GRANT (só INSERT em uma tabela).
 ALTER ROLE genus_coletor_leitura SET default_transaction_read_only = on;
 SQL
 
@@ -101,6 +102,10 @@ BEGIN
       EXECUTE format('GRANT SELECT (%s) ON rh.%I TO genus_coletor_leitura', colunas, alvo.tabela);
     END IF;
   END LOOP;
+  -- Única escrita do papel: o log de reconhecimento facial, só INSERT (docs/SPEC-log-reconhecimento.md).
+  IF to_regclass('rh.reconhecimentos_faciais') IS NOT NULL THEN
+    GRANT INSERT ON rh.reconhecimentos_faciais TO genus_coletor_leitura;
+  END IF;
 END
 $$;
 SQL

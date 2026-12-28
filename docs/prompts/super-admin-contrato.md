@@ -9,7 +9,7 @@ Só o coordenador muda estes três arquivos.
 - Rotas sob `/portal/super-admin`. Guarda `authorize('super_admin')` no **escopo** (`onRequest`): toda rota, antes da validação. Cliente (admin, rh, gestor, contador, colaborador) → 403. super_admin sem 2FA → 403. Sem sessão → 401.
 - `tenantId` de outra conta só por parâmetro de rota ou query validados. Nunca do corpo.
 - Respostas são `strictObject`. Nunca saem CPF, nome de colaborador, batida individual, dado de saúde, biometria, `_hash`, `_cifrado`, `email_hash`, token ou segredo. Única exceção: o `token` do convite do admin, só na resposta de `POST /tenants` (e na criação de convites).
-- Reconhecimento: **só agregados** de `arp.entradas` (04 §1.4). `notRecognized`, `livenessFailed`, `latencyP50Ms` e `latencyP95Ms` são sempre `null`, porque o arp não guarda tentativas falhas nem latência (depende do coletor).
+- Reconhecimento: agregados de `arp.entradas` e o log `rh.reconhecimentos_faciais` ([SPEC](../SPEC-log-reconhecimento.md)): `GET /recognition/performance` e `GET /recognition/attempts` (único com nome de colaborador). `notRecognized`, `livenessFailed`, `latencyP50Ms` e `latencyP95Ms` vêm do log; `null` sem registro no período.
 - Toda escrita é auditada na mesma transação. Toda leitura entre contas (auditoria, acessos, reconhecimento, stats por conta) grava uma linha `leitura_sensivel` por requisição, com os filtros em `dados_depois`.
 - Suspender = `contas.ativo = false` + `motivo_suspensao`; derruba as sessões da conta. Os totens continuam registrando batidas **[A CONFIRMAR]**.
 

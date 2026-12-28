@@ -183,6 +183,20 @@
       "when": 1795983411805,
       "tag": "0025_tentativas_reprovadas_regras",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796086752312,
+      "tag": "0026_reconhecimentos_faciais",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796086755492,
+      "tag": "0027_reconhecimentos_faciais_regras",
+      "breakpoints": true
     }
   ]
 }

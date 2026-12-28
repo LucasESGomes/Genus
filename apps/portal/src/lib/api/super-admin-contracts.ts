@@ -3,8 +3,9 @@
  * (docs/prompts/super-admin-contrato.md). Só o coordenador altera este arquivo.
  *
  * IDs viram `EntityId` (string) na borda, como no resto do portal (lib/api/ids.ts).
- * Enumerações ficam em português, como na api. Nenhum tipo aqui carrega CPF, batida individual,
- * dado de saúde, biometria, hash ou token. A única exceção é o `token` do convite, só na criação.
+ * Enumerações ficam em português, como na api. Nenhum tipo aqui carrega CPF, dado de saúde, biometria,
+ * hash ou token. A única exceção é o `token` do convite, só na criação. Nome de colaborador e
+ * reconhecimento individual vêm só em `RecognitionAttempt`.
  */
 import type { EntityId, ListMeta } from './contracts';
 import type { Invite } from './organization-contracts';
@@ -167,7 +168,7 @@ export interface FlaggedIp {
   reasons: IpFlagReason[];
 }
 
-// ---- recognition (só agregados)
+// ---- recognition
 export interface RecognitionQuery {
   window?: StatsWindow;
   tenantId?: EntityId;
@@ -189,11 +190,11 @@ export interface RecognitionSummary {
   recognitionScore: ScoreStats;
   livenessScore: ScoreStats;
   livenessHistogram: number[];
-  /** Sempre null até o coletor gravar as tentativas: mostrar "Indisponível (depende do coletor)". */
-  notRecognized: null;
-  livenessFailed: null;
-  latencyP50Ms: null;
-  latencyP95Ms: null;
+  /** Do log de reconhecimento. `null` = nenhum registro no período. */
+  notRecognized: number | null;
+  livenessFailed: number | null;
+  latencyP50Ms: number | null;
+  latencyP95Ms: number | null;
 }
 export interface RecognitionSeriesPoint {
   bucketStart: string;
@@ -213,6 +214,98 @@ export interface RecognitionDevice {
   avgRecognitionScore: number | null;
   avgLivenessScore: number | null;
   lastPunchAt: string | null;
+}
+
+// ---- reconhecimentos (um registro por tentativa)
+export const RECOGNITION_OUTCOMES = [
+  'identificado', 'nao_reconhecido', 'vivacidade_reprovada', 'sem_rosto', 'varios_rostos', 'sem_candidatos',
+  'candidatos_demais', 'engine_indisponivel', 'engine_degradada', 'erro_integridade', 'erro',
+] as const;
+export type RecognitionOutcome = (typeof RECOGNITION_OUTCOMES)[number];
+
+export type RecognitionStage =
+  | 'total' | 'validation' | 'candidates' | 'engineQueue' | 'engineRoundTrip' | 'engine' | 'dek' | 'candidatesParse'
+  | 'imageDecode' | 'detection' | 'liveness' | 'hsv' | 'embedding' | 'cacheLookup' | 'decrypt' | 'comparison' | 'dbInsert';
+
+export interface RecognitionPerformanceQuery extends RecognitionQuery {
+  outcome?: RecognitionOutcome;
+}
+export interface RecognitionAttemptsQuery extends RecognitionPerformanceQuery {
+  page?: number;
+  pageSize?: number;
+}
+export interface LatencyStat {
+  count: number;
+  avgMs: number | null;
+  p50Ms: number | null;
+  p95Ms: number | null;
+  maxMs: number | null;
+}
+export interface RecognitionCandidateRange {
+  range: string;
+  count: number;
+  avgCandidates: number | null;
+  avgTotalMs: number | null;
+  p95TotalMs: number | null;
+  avgEngineMs: number | null;
+  cacheHits: number;
+  cacheMisses: number;
+  decryptSamples: number;
+  avgDecryptMs: number | null;
+  decryptMicrosPerEmbedding: number | null;
+  avgComparisonMs: number | null;
+}
+export interface RecognitionPerformance {
+  window: StatsWindow;
+  from: string;
+  to: string;
+  total: number;
+  identified: number;
+  identifiedRate: number | null;
+  outcomes: { outcome: RecognitionOutcome; count: number }[];
+  identifiedTotal: LatencyStat;
+  stages: (LatencyStat & { stage: RecognitionStage })[];
+  candidateRanges: RecognitionCandidateRange[];
+}
+export interface RecognitionScores {
+  recognition: number | null;
+  liveness: number | null;
+  livenessV1: number | null;
+  livenessV2: number | null;
+  detection: number | null;
+  bestDistance: number | null;
+  saturationMean: number | null;
+  saturationStd: number | null;
+  recognitionThreshold: number | null;
+  livenessThreshold: number | null;
+}
+export interface RecognitionAttempt {
+  id: EntityId;
+  traceId: string;
+  tenantId: EntityId;
+  tenantName: string | null;
+  establishmentId: EntityId;
+  establishmentName: string | null;
+  deviceId: EntityId;
+  deviceName: string | null;
+  deviceSequence: number;
+  origin: 'totem' | 'coletor';
+  performedAt: string;
+  outcome: RecognitionOutcome;
+  employeeId: EntityId | null;
+  employeeName: string | null;
+  isPunchRecorded: boolean;
+  candidateCount: number;
+  cacheHitCount: number | null;
+  cacheMissCount: number | null;
+  imageSizeBytes: number;
+  scores: RecognitionScores;
+  totalMs: number;
+  stages: { stage: RecognitionStage; ms: number | null }[];
+  decryptMicrosPerEmbedding: number | null;
+  engineStages: Record<string, number> | null;
+  engineHttpStatus: number | null;
+  errorName: string | null;
 }
 
 // ---- stats

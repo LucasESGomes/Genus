@@ -93,7 +93,7 @@ describe('guarda', () => {
       await h.loginAs(orgA, 'colaborador', { employeeId: employee.id, app }),
     ];
     for (const s of roles) {
-      for (const url of ['/summary', '/series', '/devices']) expect((await get(url, s.cookie)).statusCode, url).toBe(403);
+      for (const url of ['/summary', '/series', '/devices', '/performance', '/attempts']) expect((await get(url, s.cookie)).statusCode, url).toBe(403);
     }
     expect((await app.inject({ method: 'GET', url: `${BASE}/summary` })).statusCode).toBe(401);
     const noMfa = await h.loginAsSuperAdmin({ withMfa: false, app });
@@ -104,7 +104,7 @@ describe('guarda', () => {
 });
 
 describe('GET /recognition/summary', () => {
-  it('agrega a janela de 24 h de todas as contas, com histograma e campos indisponíveis nulos', async () => {
+  it('agrega a janela de 24 h de todas as contas, com histograma; sem log, falhas e latência são nulas', async () => {
     const res = await get('/summary?window=24h');
     expect(res.statusCode).toBe(200);
     const d = res.json().data;

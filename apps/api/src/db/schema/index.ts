@@ -11,3 +11,4 @@ export * from './auth';
 export * from './totem';
 export * from './super-admin';
 export * from './invites';
+export * from './recognition';
