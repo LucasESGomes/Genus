@@ -181,5 +181,7 @@ docs/              Contexto legal, arquitetura, convenções e guias
 ## Autor
 
 Lucas do Espírito Santo Gomes: backend e arquitetura do sistema, além de apoio na elaboração do pitch.
+
 Igor Delfino Braga: front-end e apoio na elaboração do pitch.
+
 Otávio Vinícius Flauzino de Souza (Flauzino): motor facial. O motor vem da Visage, produto irmão, e aqui é empacotado como serviço.
