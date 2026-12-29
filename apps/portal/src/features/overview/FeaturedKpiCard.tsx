@@ -10,8 +10,11 @@ export function FeaturedKpiCard({ kpi }: { kpi: OverviewKpi }) {
   const Arrow = kpi.trend === 'up' ? ArrowUpRight : ArrowDownRight;
   return (
     <Card className="flex flex-col gap-1.5 border-brand bg-brand p-5 text-white">
-      <div className="flex items-center gap-1.5 text-xs font-medium text-white/80"><Clock size={16} aria-hidden />{kpi.label}</div>
-      <div className="text-2xl font-bold tracking-[-0.02em] tabular-nums text-accent">
+      <div className="flex items-center gap-1.5 text-xs font-medium text-white/80">
+        <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent" />
+        <Clock size={16} aria-hidden />{kpi.label}
+      </div>
+      <div className="text-3xl font-bold tracking-[-0.02em] tabular-nums">
         {kpi.value}
         {kpi.unit && <span className="ml-1 text-sm font-semibold text-white/80">{kpi.unit}</span>}
       </div>

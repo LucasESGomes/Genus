@@ -17,6 +17,8 @@ import { departmentIdOf, SEED_EMPLOYEES, seedEmployee, type SeedEmployee } from 
 export const MOCK_LAST_DAY = '2026-11-21';
 const HOLIDAY = '2026-11-20';
 const EXPECTED_MINUTES = 440;
+/** Entrada prevista do mock (a api devolve a da escala). */
+const MOCK_SCHEDULED_START = '08:00';
 const MAX_RANGE_DAYS = 93;
 
 const toMin = (hhmm: string) => {
@@ -163,6 +165,7 @@ function designRows(date: string): DayRow[] {
       workedMinutes: parseHm(r.trab),
       overtimeMinutes: parseHm(r.extra),
       absenceMinutes: parseHm(r.falta),
+      scheduledStart: parseHm(r.prev) > 0 ? MOCK_SCHEDULED_START : null,
       issues,
     };
   });
@@ -180,12 +183,12 @@ function genericRows(date: string, establishmentId: string): DayRow[] {
         jobTitleName: e.jobTitleName, date,
       };
       if (n % 7 === 0) {
-        return { ...base, situation: 'falta', status: 'calculada' as const, isAbsence: true, punches: [], expectedMinutes: EXPECTED_MINUTES, workedMinutes: 0, overtimeMinutes: 0, absenceMinutes: EXPECTED_MINUTES, issues: [] };
+        return { ...base, situation: 'falta', status: 'calculada' as const, isAbsence: true, punches: [], expectedMinutes: EXPECTED_MINUTES, workedMinutes: 0, overtimeMinutes: 0, absenceMinutes: EXPECTED_MINUTES, scheduledStart: MOCK_SCHEDULED_START, issues: [] };
       }
       const d = worked(date, genericTimes(e.id, date), Number(e.id) * 1000);
       return {
         ...base, situation: 'normal', status: d.status, isAbsence: false, punches: d.punches, expectedMinutes: d.expectedMinutes, workedMinutes: d.workedMinutes,
-        overtimeMinutes: d.overtime50Minutes + d.overtime100Minutes, absenceMinutes: 0, issues: d.issues,
+        overtimeMinutes: d.overtime50Minutes + d.overtime100Minutes, absenceMinutes: 0, scheduledStart: MOCK_SCHEDULED_START, issues: d.issues,
       };
     });
 }

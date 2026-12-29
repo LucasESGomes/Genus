@@ -16,6 +16,7 @@ import { useSession } from '@/lib/session';
 import { ALERT_ROUTE, COPY } from './copy';
 import { FeaturedKpiCard } from './FeaturedKpiCard';
 import { HoursChart, IssuesChart, StatusBreakdown, TopOvertime } from './OverviewCharts';
+import { PunchTimeline } from './PunchTimeline';
 
 /**
  * Visão geral do RH (G11): KPIs, gráficos e alertas vêm prontos da api (GET /portal/overview).
@@ -31,6 +32,15 @@ export function OverviewContent() {
     { establishmentId: establishment.id, from: period.from, to: period.to },
     (api, signal) => api.overview.get(establishment.id, { from: period.from, to: period.to }, signal),
     { enabled: allowed },
+  );
+
+  // Linha do tempo: as batidas do último dia do período (a api já traz a entrada prevista de cada um).
+  const timelineDate = period.to;
+  const timeline = useApiQuery(
+    'day',
+    { establishmentId: establishment.id, date: timelineDate, pageSize: 100 },
+    (api, signal) => api.timesheets.day({ date: timelineDate, establishmentId: establishment.id, page: 1, pageSize: 100 }, signal),
+    { enabled: allowed && establishment.id !== '' },
   );
 
   const forbidden = (
@@ -94,6 +104,7 @@ export function OverviewContent() {
         <StatusBreakdown breakdown={statusBreakdown} />
         <TopOvertime top={topOvertime} />
       </div>
+      {timeline.data && timeline.data.data.length > 0 && <PunchTimeline rows={timeline.data.data} />}
     </PageHeader>
   );
 }

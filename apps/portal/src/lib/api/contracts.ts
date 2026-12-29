@@ -449,6 +449,8 @@ export interface DayRow {
   workedMinutes: number;
   overtimeMinutes: number;
   absenceMinutes: number;
+  /** Entrada prevista da escala no dia (HH:mm); null em folga, feriado ou sem escala. */
+  scheduledStart: string | null;
   issues: TimesheetIssue[];
 }
 

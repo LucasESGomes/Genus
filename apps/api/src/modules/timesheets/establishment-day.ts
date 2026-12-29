@@ -12,6 +12,7 @@ import type { RequestContext } from '../../plugins/request-context';
 import { recordAudit } from '../audit/audit';
 import { listEmployeeRecords } from './employee-records';
 import { BLOCKING_ISSUE_TYPES } from './issue-codes';
+import { loadScheduleResolver } from './schedule-window';
 import type { dayRowsQuery, dayRowsResponse, recalculateEstablishmentBody, recalculateEstablishmentResponse } from './schemas';
 import { loadDayDetails, TimesheetService, type TimesheetServiceDeps } from './service';
 
@@ -101,19 +102,26 @@ export class EstablishmentDayService {
       .offset((q.page - 1) * q.pageSize);
 
     const details = await loadDayDetails(db, tenantId, rows.map((r) => r.day.id));
+    // Entrada prevista da escala (HH:mm) de cada linha: a linha do tempo do painel compara as batidas com ela.
+    const scheduleOf = await loadScheduleResolver(db, tenantId, [...new Set(rows.map((r) => r.day.employeeId))], q.date, q.date);
     return {
-      data: rows.map(({ day, ...person }) => ({
-        ...person,
-        ...details(day.id),
-        employeeId: day.employeeId,
-        date: day.date,
-        situation: day.situation,
-        isAbsence: day.situation === 'falta',
-        expectedMinutes: day.expectedMinutes,
-        workedMinutes: day.workedMinutes,
-        overtimeMinutes: day.overtime50Minutes + day.overtime100Minutes,
-        absenceMinutes: day.absenceMinutes,
-      })),
+      data: rows.map(({ day, ...person }) => {
+        const schedule = scheduleOf(day.employeeId, day.date)?.resolved.schedule;
+        const firstExpected = schedule?.kind === 'trabalho' ? schedule.expectedPunches[0] : undefined;
+        return {
+          ...person,
+          ...details(day.id),
+          employeeId: day.employeeId,
+          date: day.date,
+          situation: day.situation,
+          isAbsence: day.situation === 'falta',
+          expectedMinutes: day.expectedMinutes,
+          workedMinutes: day.workedMinutes,
+          overtimeMinutes: day.overtime50Minutes + day.overtime100Minutes,
+          absenceMinutes: day.absenceMinutes,
+          scheduledStart: firstExpected ? firstExpected.slice(11, 16) : null,
+        };
+      }),
       meta: { page: q.page, pageSize: q.pageSize, total: q.status ? counts[q.status] : counts.todos },
       counts,
     };

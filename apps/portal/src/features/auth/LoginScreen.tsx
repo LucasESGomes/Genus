@@ -1,6 +1,6 @@
 'use client';
 /**
- * Entrada no portal, conforme o design do Claude Design (Login@2x): painel da foto com scanner à
+ * Entrada no portal, conforme o design do Claude Design (Login@2x): painel da foto à
  * esquerda, formulário com campos sublinhados à direita.
  * Etapas: e-mail e senha → código TOTP (só se a conta tem 2FA). A senha fica só no campo do formulário
  * (cada etapa tem o próprio formulário, que se desfaz ao trocar): nunca em URL, storage, log ou estado da tela.
@@ -25,7 +25,7 @@ import { FaceScanPanel } from './FaceScanPanel';
 import { passwordSchema, totpSchema, type PasswordValues, type TotpValues } from './schemas';
 
 /** Campo sublinhado do design: sem caixa, só a linha de baixo; no foco ela engrossa na cor da marca. */
-const UNDERLINE = 'h-12 rounded-none border-0 border-b border-line-strong bg-transparent pl-0 text-base shadow-none md:text-base focus-visible:border-brand focus-visible:shadow-[0_1px_0_0_var(--color-brand)] focus-visible:ring-0 focus-visible:outline-none!';
+const UNDERLINE = 'h-12 rounded-none border-0 border-b border-line-strong bg-transparent px-1 text-base shadow-none md:text-base focus-visible:border-brand focus-visible:shadow-[0_1px_0_0_var(--color-brand)] focus-visible:ring-0 focus-visible:outline-none!';
 const SUBMIT = 'h-12 w-full rounded-md text-base';
 
 function PasswordStep({ busy, onSubmit }: { busy: boolean; onSubmit: (v: PasswordValues, remember: boolean) => Promise<void> }) {
