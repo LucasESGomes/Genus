@@ -7,6 +7,7 @@
  */
 import { useState } from 'react';
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
+import { Avatar } from '@/components/ui/Avatar';
 import { Card } from '@/components/ui/Card';
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/shadcn/chart';
 import type { Overview, OverviewSeriesPoint } from '@/lib/api/contracts';
@@ -27,7 +28,7 @@ function Legend({ items }: { items: { label: string; className: string }[] }) {
   );
 }
 
-function ChartCard({ title, hint, summary, children, table }: { title: string; hint?: string; summary: string; children: React.ReactNode; table: React.ReactNode }) {
+export function ChartCard({ title, hint, summary, children, table }: { title: string; hint?: string; summary: string; children: React.ReactNode; table: React.ReactNode }) {
   const [asTable, setAsTable] = useState(false);
   return (
     <Card as="section" className="flex min-w-0 flex-col gap-3 p-6">
@@ -169,9 +170,16 @@ export function TopOvertime({ top }: { top: Overview['topOvertime'] }) {
         <p className="m-0 text-sm text-muted">{COPY.topNone}</p>
       ) : (
         <ol className="m-0 flex list-none flex-col gap-2.5 p-0">
-          {top.map((t) => (
-            <li key={t.employeeId} className="flex flex-col gap-1">
-              <span className="flex justify-between gap-2 text-sm"><span className="truncate">{t.name}</span><span className="font-semibold tabular-nums">{fmtHours(t.overtimeMinutes)}</span></span>
+          {top.map((t, i) => (
+            <li key={t.employeeId} className="flex flex-col gap-1.5">
+              <span className="flex items-center justify-between gap-2 text-sm">
+                <span className="flex min-w-0 items-center gap-2">
+                  <span aria-hidden className="w-4 text-right text-xs font-semibold text-muted tabular-nums">{i + 1}</span>
+                  <Avatar name={t.name} size="sm" />
+                  <span className="truncate">{t.name}</span>
+                </span>
+                <span className="font-semibold tabular-nums">{fmtHours(t.overtimeMinutes)}</span>
+              </span>
               <span className="h-1.5 w-full rounded-full bg-surface" aria-hidden>
                 <span className="block h-full rounded-full bg-chart-4" style={{ width: `${(t.overtimeMinutes / max) * 100}%` }} />
               </span>

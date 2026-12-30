@@ -258,7 +258,7 @@ export function DayScreen() {
         <EmptyState icon={FingerprintSimple} title={COPY.pickEstablishmentTitle} text={COPY.pickEstablishmentText} />
       ) : (
         <>
-          <div className="flex flex-wrap items-end gap-3 rounded-card border border-line bg-surface p-4">
+          <div className="flex flex-wrap items-start gap-3 rounded-card border border-line bg-surface p-4">
             <div className="min-w-[200px] flex-1 basis-48">
               <SelectField
                 label="Setor"

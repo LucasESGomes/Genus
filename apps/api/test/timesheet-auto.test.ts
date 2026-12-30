@@ -400,11 +400,11 @@ describe('dia do estabelecimento', () => {
     expect(body.data.map((r: { employeeId: number }) => r.employeeId)).toEqual([ana.id, bruno.id, carla.id]);
     expect(body.data[0]).toMatchObject({
       employeeName: 'Ana Fictícia', departmentName: 'Colheita', jobTitleName: 'Operador Rural', date: DATE, situation: 'normal',
-      status: 'calculada', isAbsence: false, expectedMinutes: 480, workedMinutes: 540, overtimeMinutes: 60, absenceMinutes: 0, issues: [],
+      status: 'calculada', isAbsence: false, expectedMinutes: 480, workedMinutes: 540, overtimeMinutes: 60, absenceMinutes: 0, scheduledStart: '07:00', issues: [],
     });
     expect(body.data[0].punches).toHaveLength(4);
     expect(body.data[1]).toMatchObject({ status: 'inconsistente', departmentName: null, issues: [{ type: 'batidas_impares', resolved: false }] });
-    expect(body.data[2]).toMatchObject({ situation: 'falta', isAbsence: true, absenceMinutes: 480, punches: [] });
+    expect(body.data[2]).toMatchObject({ situation: 'falta', isAbsence: true, absenceMinutes: 480, punches: [], scheduledStart: '07:00' });
     expect(JSON.stringify(body)).not.toContain(ana.cpf);
 
     for (const [status, id] of [['calculada', ana.id], ['inconsistente', bruno.id], ['falta', carla.id]] as const) {

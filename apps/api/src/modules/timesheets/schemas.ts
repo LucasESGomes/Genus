@@ -68,6 +68,8 @@ export const dayRowDto = timesheetDayDto
     isAbsence: z.boolean(),
     /** Extra a 50% e a 100% somadas. */
     overtimeMinutes: z.number(),
+    /** Entrada prevista da escala no dia (HH:mm); null em folga, feriado ou sem escala. */
+    scheduledStart: z.string().nullable(),
   });
 
 export const dayRowsResponse = z.object({
